@@ -14,7 +14,8 @@ import type { SceneModule } from "../../lib/contract";
 export const LOOP = 30;
 /** the one place the sections' times live; everything else reads these */
 export const SECTIONS = { asteroids: [0, 12], warp: [12, 18], city: [18, 30] } as const;
-const FLASH = [[12.62, 12.8, 12.98], [17.85, 18.0, 18.15]]; // rise, peak, fall
+const FLASH = [[12.7, 12.8, 12.95], [17.9, 18.0, 18.12], [29.6, 29.75, 29.9]]; // rise, peak, fall: each at most 0.3 s; the world wraps under the peak of the last one
+const WRAP = 29.75;
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const sm = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -24,12 +25,12 @@ const col = (h: string) => new THREE.Color(h);
 
 // ---- palette: blue against amber/cream and light against dark, never red against green --------
 const PAL = {
-  A: { top: col("#0d0a08"), mid: col("#1c1410"), bot: col("#4a2c16"), fog: col("#3a2616"), dens: 0.0042, key: col("#ffc27a"), keyI: 2.4, rim: col("#5b9bff"), rimI: 1.3, hs: col("#ffb070"), hg: col("#2a1a10") },
-  B: { top: col("#000000"), mid: col("#2f6bd8"), bot: col("#e8f2ff"), fog: col("#2f6bd8"), dens: 0.0016, key: col("#ffffff"), keyI: 2.0, rim: col("#ffb347"), rimI: 1.6, hs: col("#9cc4ff"), hg: col("#1d2f55") },
+  A: { top: col("#0d0a08"), mid: col("#1c1410"), bot: col("#241a12"), fog: col("#2a1c12"), dens: 0.0042, key: col("#ffc27a"), keyI: 2.4, rim: col("#5b9bff"), rimI: 1.3, hs: col("#ffb070"), hg: col("#2a1a10") },
+  B: { top: col("#000000"), mid: col("#2f6bd8"), bot: col("#a9c8ff"), fog: col("#2f6bd8"), dens: 0.0016, key: col("#ffffff"), keyI: 2.0, rim: col("#ffb347"), rimI: 1.6, hs: col("#9cc4ff"), hg: col("#1d2f55") },
   C: { top: col("#2b1a1c"), mid: col("#e0781f"), bot: col("#ffd98a"), fog: col("#e89a46"), dens: 0.0058, key: col("#ffb35a"), keyI: 2.2, rim: col("#4f8fff"), rimI: 1.5, hs: col("#ffcf90"), hg: col("#3a2214") },
 };
 function weights(t: number) {
-  const b = sm(12.2, 13.2, t) * (1 - sm(17.4, 18.4, t));
+  const b = sm(12.6, 13.6, t) * (1 - sm(17.4, 18.4, t));
   const c = sm(17.4, 18.4, t) * (1 - sm(29.1, 29.9, t));
   return { a: clamp(1 - b - c), b, c };
 }
@@ -216,9 +217,10 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
   }
 
   // ---- ships ----------------------------------------------------------------------------------
-  const hero = shipFrom(assets.ships.hero, { hull: "#f4ead2", trim: "#4f8fff", cockpit: "#7fb4ff", glow: "#9cc8ff", length: 6 }, reg); scene.add(hero);
-  const pursuers = [0, 1, 2].map((i) => { const s = shipFrom(assets.ships.pursuer, { hull: "#2a2420", trim: "#ffb347", cockpit: "#ffb347", glow: "#ffb347", length: 6 }, reg); s.scale.setScalar(1.5); scene.add(s); return s; });
-  const PLAG = [0.36, 0.52, 0.68], PX = [-3.5, 4.2, 0.4], PY = [0.6, -0.5, 1.8];
+  const hero = shipFrom(assets.ships.hero, { hull: "#f4ead2", trim: "#4f8fff", cockpit: "#7fb4ff", glow: "#9cc8ff", length: 8 }, reg); scene.add(hero);
+  const pursuers = [0, 1, 2].map((i) => { const s = shipFrom(assets.ships.pursuer, { hull: "#2a2420", trim: "#ffb347", cockpit: "#ffb347", glow: "#ffb347", length: 8 }, reg); s.scale.setScalar(1.5); scene.add(s); return s; });
+  // metres behind the hero: 26 to 14 over the asteroid section, never closer than 14; spread wide so no wing overlaps the hero's hull
+const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [-8, 8.5, 0.5], PY = [1, -1, 4.5];
   const tracers = new THREE.InstancedMesh(reg(new THREE.BoxGeometry(0.12, 0.12, 5)), reg(new THREE.MeshBasicMaterial({ color: "#ffb347", fog: false })), 6); tracers.frustumCulled = false; scene.add(tracers);
 
   // ---- warp: streaks that stretch with speed, planet with a ring -------------------------------
@@ -227,7 +229,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
   for (let i = 0; i < NS; i++) { streak.th[i] = wr() * 6.283; streak.r[i] = 3.5 + Math.pow(wr(), 1.5) * 38; streak.p[i] = wr(); const k = wr(); streaks.setColorAt(i, k < 0.4 ? col("#ffffff") : k < 0.7 ? col("#6aa8ff") : col("#ffb347")); }
   const planetTex = reg(bandTex("planet"));
   const planetZ = zOf(18) - 950, planet = new THREE.Group();
-  const pm = new THREE.Mesh(reg(new THREE.SphereGeometry(400, 48, 32)), reg(new THREE.MeshStandardMaterial({ map: planetTex, roughness: 1, emissive: "#ffffff", emissiveMap: planetTex, emissiveIntensity: 0.28 })));
+  const pm = new THREE.Mesh(reg(new THREE.SphereGeometry(400, 48, 32)), reg(new THREE.MeshStandardMaterial({ map: planetTex, roughness: 1, emissive: "#ffffff", emissiveMap: planetTex, emissiveIntensity: 0.28, fog: false })));
   const ring = new THREE.Mesh(reg(new THREE.RingGeometry(520, 760, 96)), reg(new THREE.MeshBasicMaterial({ color: "#ffd98a", side: THREE.DoubleSide, transparent: true, opacity: 0.55, fog: false })));
   ring.rotation.x = Math.PI / 2 - 0.35; ring.rotation.y = 0.2; planet.add(pm, ring); planet.position.set(120, 40, planetZ); scene.add(planet);
 
@@ -271,24 +273,37 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
   const bump = (t: number, [a, b, c]: number[]) => sm(a, b, t) * (1 - sm(b, c, t));
 
   function render(t: number) {
-    const lt = ((t % LOOP) + LOOP) % LOOP, tt = lt >= 29.5 ? lt - LOOP : lt; // world time: the flash hides the wrap
+    const lt = ((t % LOOP) + LOOP) % LOOP, tt = lt >= WRAP ? lt - LOOP : lt; // world time: the flash hides the wrap
     renderer.info.reset();
-    const wgt = weights(lt), warp = sm(12.5, 14, lt) * (1 - sm(16.5, 17.8, lt));
+    const wgt = weights(tt), warp = sm(11.8, 13.4, lt) * (1 - sm(16.5, 17.8, lt));
     // hero and pursuers
     pathAt(tt, hp); const bank = clamp(-(pathX(tt + 0.06) - pathX(tt - 0.06)) / 0.12 * 0.07, -0.6, 0.6), pitch = clamp((pathY(tt + 0.06) - pathY(tt - 0.06)) / 0.12 * 0.05, -0.3, 0.3);
     hero.position.copy(hp); hero.rotation.set(pitch, 0, bank);
     (hero.getObjectByName("jet") as THREE.Mesh).scale.set(1, 1, 0.8 + 0.9 * warp + 0.15 * Math.sin(lt * 40));
-    const pvis = lt < 12.85 || lt >= 29.5 ? 1 : 0;
-    pursuers.forEach((s, i) => { pathAt(tt - PLAG[i], s.position); s.position.x += PX[i] + 1.2 * Math.sin(lt * 1.7 + i); s.position.y += PY[i] + 0.6 * Math.sin(lt * 2.3 + i * 2);
+    const pvis = lt < 12.85 || (lt >= 25.8 && lt < 29.6) || lt >= WRAP ? 1 : 0;
+    pursuers.forEach((s, i) => { const d = mix(PD0[i], PD1[i], sm(0, 12, lt)); pathAt(tOfZ(hp.z + d), s.position); s.position.x += PX[i] + 1.2 * Math.sin(lt * 1.7 + i); s.position.y += PY[i] + 0.6 * Math.sin(lt * 2.3 + i * 2);
       s.rotation.set(0, 0, -0.25 * Math.sin(lt * 1.7 + i)); s.visible = !!pvis; s.scale.setScalar(1.5); });
     for (let i = 0; i < 6; i++) { const ph = (lt * 1.3 + i / 6) % 1, src = pursuers[i % 3].position; dummy.position.set(mix(src.x, hp.x + (i % 2 ? 3 : -3), ph), mix(src.y, hp.y, ph), mix(src.z - 3, hp.z + 4, ph)); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(pvis ? 1 : 0.0001); dummy.updateMatrix(); tracers.setMatrixAt(i, dummy.matrix); }
     tracers.instanceMatrix.needsUpdate = true;
-    // camera: ahead of the hero looking back, swinging round to behind it for warp and city
-    const f = clamp(1 - sm(12.6, 14.8, lt) + sm(28.8, 29.6, lt)), swing = 7 * Math.sin(Math.PI * f);
-    tmp.set(mix(0, 5, f) + swing * (lt > 20 ? -1 : 1), mix(2.4, 2.2, f), mix(7.5, -13, f));
-    camera.position.copy(hp).add(tmp);
+    // camera: one shot per 2 to 4 s (brief.md), hard cuts between them, a few eased moves
+    const sh = lt >= WRAP ? 0 : lt, ez = (x: number) => sm(0, 1, x), Pc = tmp, Lc = tmp2;
+    const rel = (v: THREE.Vector3, x: number, y: number, z: number) => v.set(hp.x + x, hp.y + y, hp.z + z);
+    const OPEN = (P: THREE.Vector3, L: THREE.Vector3, s: number) => { const u = clamp(s / 3); rel(P, mix(4.5, 3.2, u), -1.0 + 0.4 * u, mix(-11, -9, u)); rel(L, 0, 0.4, 8); };
+    if (sh < 3) OPEN(Pc, Lc, sh);
+    else if (sh < 6) { rel(Pc, 15, 1.2, mix(-9, 9, ez((sh - 3) / 3))); Lc.copy(Pc).add(cp.set(-1, -0.03, 0)); }
+    else if (sh < 9) { rel(Pc, 2.8, 1.8, -1.5); rel(Lc, -0.5, 0.3, 26); }
+    else if (sh < 12.6) { const u = sm(10.9, 12.4, sh); rel(Pc, mix(14, 0.5, u), mix(28, 2.6, u), mix(10, 9, u)); rel(Lc, 0, mix(0, 0.6, u), mix(8, -26, u)); }
+    else if (sh < 14.5) { rel(Pc, 0.5, 2.6, 9); rel(Lc, 0, 0.6, -26); }
+    else if (sh < 16.5) { rel(Pc, -14, 1.5, mix(14, -14, ez((sh - 14.5) / 2))); rel(Lc, 10, 4, -60); }
+    else if (sh < 18) { rel(Pc, 0, 1.4, 9.5); rel(Lc, 0, 0.4, -26); }
+    else if (sh < 21) { rel(Pc, 0, 1.6, 10); rel(Lc, 0, 0.2, -26); }
+    else if (sh < 24) { Pc.set(pathX(22.5) + 1.5, 1.6, zOf(22.5)); Lc.copy(hp); }
+    else if (sh < 26) { rel(Pc, -6, 0.5, mix(-7, 7, ez((sh - 24) / 2))); Lc.copy(Pc).add(cp.set(1, 0, 0)); }
+    else if (sh < 28) { rel(Pc, 3, 2, -4); rel(Lc, 0, 0.3, 24); }
+    else { const u = sm(29.0, 29.75, sh); rel(Pc, -10, 16, 28); rel(Lc, 0, 6, -60); const P2 = new THREE.Vector3(), L2 = new THREE.Vector3(); OPEN(P2, L2, 0); Pc.lerp(P2, u); Lc.lerp(L2, u); }
+    camera.position.copy(Pc);
     if (lt > 17 && lt < 29) camera.position.y = Math.max(camera.position.y, 1.2);
-    tmp2.copy(hp).add(cp.set(0, mix(0.6, 0.3, f), mix(-26, 0, f))); camera.up.set(0, 1, 0); camera.lookAt(tmp2); camera.rotateZ(bank * 0.5 + 0.012 * Math.sin(lt * 3.1) * (1 + warp * 3));
+    camera.up.set(0, 1, 0); camera.lookAt(Lc); camera.rotateZ(bank * 0.5 + 0.012 * Math.sin(lt * 3.1) * (1 + warp * 3));
     camera.fov = 58 + 38 * warp + 6 * wgt.c; camera.updateProjectionMatrix();
     // section looks
     const P = PAL;
@@ -298,7 +313,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
     blend("key", key.color); key.intensity = P.A.keyI * wgt.a + P.B.keyI * wgt.b + P.C.keyI * wgt.c;
     blend("rim", rim.color); rim.intensity = P.A.rimI * wgt.a + P.B.rimI * wgt.b + P.C.rimI * wgt.c;
     blend("hs", hemi.color); blend("hg", hemi.groundColor);
-    sky.position.copy(camera.position); stars.position.copy(camera.position); starMat.opacity = 1 - wgt.c;
+    sky.position.copy(camera.position); stars.position.copy(camera.position); starMat.opacity = wgt.a;
     sun.position.set(camera.position.x + 80, camera.position.y + mix(240, 14, wgt.c), camera.position.z - 1500); sun.lookAt(camera.position);
     sun.scale.setScalar(mix(0.5, 1.3, wgt.c)); (sun.material as THREE.MeshBasicMaterial).opacity = 1 - wgt.b;
     // visibility by section
@@ -314,7 +329,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
     }
     planet.rotation.y = lt * 0.02;
     if (c) { ground.position.set(camera.position.x, 0, camera.position.z); gridTex.offset.set(-camera.position.x / GT, -camera.position.z / GT); }
-    const fl = Math.max(1 - sm(0, 0.15, lt), sm(29.7, 29.95, lt), bump(lt, FLASH[0]), bump(lt, FLASH[1]));
+    const fl = Math.max(bump(lt, FLASH[0]), bump(lt, FLASH[1]), bump(lt, FLASH[2]));
     flashMat.opacity = fl; flash.visible = fl > 0.003;
     last = { t: lt, tt, hero: hp.toArray(), camera: camera.position.toArray(), flash: fl, warp, rocks: rocks.length };
     composer.render();
@@ -329,5 +344,5 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
   };
 }
 
-const scene: SceneModule = { LOOP, SECTIONS: [12, 18], POSTER_T: 6, load, create };
+const scene: SceneModule = { LOOP, SECTIONS: [12, 18], POSTER_T: 2.5, load, create };
 export default scene;
