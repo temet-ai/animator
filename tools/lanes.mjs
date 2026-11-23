@@ -63,10 +63,10 @@ function prepare(lane, base) {
 }
 
 fs.mkdirSync(path.join(ROOT, ".anim", scene, "lanes"), { recursive: true });
-if (!score(reviewOf(ROOT))) { console.log("no baseline review; reviewing main first"); await review(ROOT); }
+// no baseline review needed: the lanes start from Dawid's list and the last review, if any
 
 for (let it = 1; it <= iterations; it++) {
-  const base = git(["rev-parse", "HEAD"]), before = score(reviewOf(ROOT));
+  const base = git(["rev-parse", "HEAD"]), before = score(reviewOf(ROOT)) ?? { total: Infinity, per: {}, pass: false };
   console.log(`\n=== iteration ${it} from ${base.slice(0, 7)}: baseline majors+blockers ${fmt(before)}`);
   if (before.pass) { console.log("baseline passes; done"); break; }
 
