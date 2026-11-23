@@ -25,7 +25,7 @@ const col = (h: string) => new THREE.Color(h);
 
 // ---- palette: blue against amber/cream and light against dark, never red against green --------
 const PAL = {
-  A: { top: col("#0d0a08"), mid: col("#1c1410"), bot: col("#241a12"), fog: col("#2a1c12"), dens: 0.0042, key: col("#ffc27a"), keyI: 2.4, rim: col("#5b9bff"), rimI: 1.3, hs: col("#ffb070"), hg: col("#2a1a10") },
+  A: { top: col("#0d0a08"), mid: col("#1c1410"), bot: col("#241a12"), fog: col("#2a1c12"), dens: 0.0042, key: col("#ffc27a"), keyI: 2.4, rim: col("#5b9bff"), rimI: 1.3, hs: col("#ffb070"), hg: col("#8a5a30") },
   B: { top: col("#000000"), mid: col("#7fa8f0"), bot: col("#a9c8ff"), fog: col("#7fa8f0"), dens: 0.0016, key: col("#ffffff"), keyI: 2.0, rim: col("#ffb347"), rimI: 1.6, hs: col("#9cc4ff"), hg: col("#1d2f55") },
   C: { top: col("#2b1a1c"), mid: col("#e0781f"), bot: col("#ffd98a"), fog: col("#e89a46"), dens: 0.0058, key: col("#ffb35a"), keyI: 2.2, rim: col("#4f8fff"), rimI: 1.5, hs: col("#ffcf90"), hg: col("#3a2214") },
 };
@@ -122,7 +122,7 @@ function shipFrom(root: THREE.Object3D, look: Look, reg: <T extends { dispose():
   }
   const geo = (d: typeof solid) => { const g = reg(new THREE.BufferGeometry()); g.setAttribute("position", new THREE.Float32BufferAttribute(d.p, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(d.n, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(d.c, 3)); return g; };
   const g = new THREE.Group();
-  if (solid.p.length) g.add(new THREE.Mesh(geo(solid), reg(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15, flatShading: true }))));
+  if (solid.p.length) g.add(new THREE.Mesh(geo(solid), reg(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15, flatShading: true, emissive: colour.hull.clone(), emissiveIntensity: 0.28 }))));
   if (lit.p.length) g.add(new THREE.Mesh(geo(lit), reg(new THREE.MeshBasicMaterial({ vertexColors: true }))));
   // the engine light is code: a short cone and a core at the tail, scaled to the ship
   const u = look.length / 3.2;
@@ -293,9 +293,9 @@ const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [6, 15, 10.5], PY = [1.5, -2,
     else if (sh < 6) { rel(Pc, 15, 1.2, mix(-9, 9, ez((sh - 3) / 3))); Lc.copy(Pc).add(cp.set(-1, -0.03, 0)); }
     else if (sh < 9) { rel(Pc, 2.8, 1.8, -1.5); rel(Lc, -0.5, 0.3, 26); }
     else if (sh < 12.6) { const u = sm(10.9, 12.4, sh); rel(Pc, mix(14, 0.5, u), mix(28, 2.6, u), mix(10, 9, u)); rel(Lc, 0, mix(0, 0.6, u), mix(8, -26, u)); }
-    else if (sh < 14.5) { rel(Pc, 0.5, 2.6, 9); rel(Lc, 0, 0.6, -26); }
+    else if (sh < 14.5) { rel(Pc, 0.5, 2.2, 6); rel(Lc, 0, 0.6, -26); }
     else if (sh < 16.5) { rel(Pc, -14, 1.5, mix(14, -14, ez((sh - 14.5) / 2))); rel(Lc, 10, 4, -60); }
-    else if (sh < 18) { rel(Pc, 0, 1.4, 9.5); rel(Lc, 0, 0.4, -26); }
+    else if (sh < 18) { rel(Pc, 0, 1.3, 6.5); rel(Lc, 0, 0.4, -26); }
     else if (sh < 21) { rel(Pc, 0, 1.6, 10); rel(Lc, 0, 0.2, -26); }
     else if (sh < 24) { Pc.set(pathX(22.5) + 7, 2.2, zOf(22.5)); Lc.copy(hp); }
     else if (sh < 26) { rel(Pc, -6, 0.5, mix(-7, 7, ez((sh - 24) / 2))); Lc.copy(Pc).add(cp.set(1, 0, 0)); }
