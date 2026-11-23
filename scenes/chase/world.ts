@@ -3,6 +3,7 @@
 // The look is 90s cel animation: every model is drawn with one cel shader (two hard light bands, a
 // hard rim in the section's rim colour, fog), with an ink outline from an inverted hull.
 import * as THREE from "three";
+import { PLANET_DIR } from "./camera";
 import {
   BloomEffect, EffectComposer, EffectPass, RenderPass, VignetteEffect, NoiseEffect, BlendFunction,
   SMAAEffect, SMAAPreset,
@@ -15,7 +16,7 @@ import { orient, type Orient } from "../../lib/models";
 import SPACE_ORIENT from "../../library/ultimate-space-kit/orient.json";
 import { NEAR_MISSES, WRAP, clamp, clearOfFlight, mix, nearMissAt, pathAt, sm, tOfZ, zOf } from "./motion";
 
-const FLASH = [[12.7, 12.8, 12.95], [17.9, 18.0, 18.12], [29.6, 29.75, 29.9]]; // rise, peak, fall: each at most 0.3 s; the world wraps under the peak of the last one
+const FLASH = [[12.7, 12.8, 12.95], [17.9, 18.0, 18.12], [29.65, 29.75, 29.85]]; // rise, peak, fall: each at most 0.3 s (the seam's is 0.2 s); the world wraps under the peak of the last one
 function rng(seed: number) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const col = (h: string) => new THREE.Color(h);
 const hdr = (h: string, k: number) => new THREE.Color(h).multiplyScalar(k); // over 1: the bloom picks it up
@@ -314,9 +315,11 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
     asteroidGroup.add(m, line); return m;
   });
   const dummy = new THREE.Object3D(), q = new THREE.Quaternion();
-  function placeRocks(t: number) {
-    const idx = rockGeo.map(() => 0);
-    for (const r of rocks) { q.setFromAxisAngle(r.ax, r.ph + r.w * t); dummy.position.copy(r.p); dummy.quaternion.copy(q); dummy.scale.setScalar(r.s); dummy.updateMatrix(); rockMesh[r.shape].setMatrixAt(idx[r.shape]++, dummy.matrix); }
+  const stretch = new THREE.Matrix4();
+  /** warp: 0..1; the rocks stretch along the flight into streaks as the warp builds (brief: shown, not hidden) */
+  function placeRocks(t: number, warp = 0) {
+    const idx = rockGeo.map(() => 0); const thin = 1 / (1 + 4 * warp); stretch.makeScale(thin, thin, 1 + 60 * warp * warp); // long and thin: streaks, not shards
+    for (const r of rocks) { q.setFromAxisAngle(r.ax, r.ph + r.w * t); dummy.position.set(0, 0, 0); dummy.quaternion.copy(q); dummy.scale.setScalar(r.s); dummy.updateMatrix(); dummy.matrix.premultiply(stretch).setPosition(r.p); rockMesh[r.shape].setMatrixAt(idx[r.shape]++, dummy.matrix); }
     rockMesh.forEach((m) => (m.instanceMatrix.needsUpdate = true));
   }
 
@@ -343,7 +346,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
 
   // ---- city: Kenney towers along the canyon, windows in floor rows with a few lit, bridges, a paved street
   const cityGroup = new THREE.Group(); scene.add(cityGroup);
-  const kinds = towerKinds(assets.towers), NSKY = 6, cr = rng(9), zC0 = zOf(17.4), zC1 = zOf(29.6) - 160;
+  const kinds = towerKinds(assets.towers), NSKY = 6, cr = rng(9), zC0 = zOf(18.2), zC1 = zOf(29.6) - 160;
   const placed: { x: number; z: number; w: number; rot: number; wall: number }[][] = kinds.map(() => []);
   for (let z = zC0; z > zC1; z -= 13) for (const side of [-1, 1]) for (let row = 0; row < 5; row++) {
     if (row > 2 && cr() < 0.4) continue; // the outer rows fill the wide shot
@@ -371,7 +374,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
     const l = new THREE.Mesh(barGeo, barMat); l.position.set(c.x * 0.5, b.position.y - 1.25, z + 2.6); cityGroup.add(l);
     for (let j = -2; j <= 2; j++) { const lp = new THREE.Mesh(lampGeo, lampMat); lp.position.set(c.x * 0.5 + j * 9, b.position.y - 1.25, z - 1.5); cityGroup.add(lp); } }
   const GN = 160, streetTex = reg(bandTex("street")), GT = 12; streetTex.repeat.set(GN, GN);
-  const ground = new THREE.Mesh(reg(new THREE.PlaneGeometry(GT * GN, GT * GN).rotateX(-Math.PI / 2)), reg(new THREE.MeshBasicMaterial({ map: streetTex })));
+  const ground = new THREE.Mesh(reg(new THREE.PlaneGeometry(GT * GN, GT * GN).rotateX(-Math.PI / 2)), reg(new THREE.MeshBasicMaterial({ map: streetTex, transparent: true })));
   cityGroup.add(ground);
   const flashMat = reg(new THREE.MeshBasicMaterial({ color: "#fff1cf", transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false }));
   const flash = new THREE.Mesh(reg(new THREE.PlaneGeometry(4, 4)), flashMat); flash.position.z = -0.6; flash.renderOrder = 999; camera.add(flash);
@@ -393,9 +396,9 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
     const blend = (k: "top" | "mid" | "bot" | "fog" | "key" | "rim" | "sh", out: THREE.Color) => out.setRGB(P.A[k].r * wgt.a + P.B[k].r * wgt.b + P.C[k].r * wgt.c, P.A[k].g * wgt.a + P.B[k].g * wgt.b + P.C[k].g * wgt.c, P.A[k].b * wgt.a + P.B[k].b * wgt.b + P.C[k].b * wgt.c);
     blend("top", skyU.top.value); blend("mid", skyU.mid.value); blend("bot", skyU.bot.value);
     blend("fog", scene.fog!.color);
-    const haze = bump(lt, [16.1, 17.3, 18.9]); // warp to city: the sky and fog go amber and the towers come out of it
-    const hz = Math.min(1, haze * 1.15); skyU.top.value.lerp(P.C.fog, hz); skyU.mid.value.lerp(P.C.fog, hz); skyU.bot.value.lerp(P.C.bot, hz); // straight to amber: blue sky half-mixed with amber read grey-lavender scene.fog!.color.lerp(P.C.fog, haze);
-    const dens = haze * 0.011 + P.A.dens * wgt.a + P.B.dens * wgt.b + P.C.dens * wgt.c;
+    const haze = bump(lt, [16.4, 17.3, 18.9]); // warp to city: the sky and fog go amber and the towers come out of it
+    const hz = Math.min(1, haze * 1.15); skyU.top.value.lerp(P.C.fog, hz); skyU.mid.value.lerp(P.C.fog, hz); skyU.bot.value.lerp(P.C.bot, hz); scene.fog!.color.lerp(P.C.fog, hz); // straight to amber: blue sky half-mixed with amber read grey-lavender. The fog goes amber with the sky, so the planet's face (hazed to the fog colour) melts into the same amber
+    const dens = haze * 0.03 + P.A.dens * wgt.a + P.B.dens * wgt.b + P.C.dens * wgt.c;
     (scene.fog as THREE.FogExp2).density = dens; U.fogDens.value = dens; (U.fogCol.value as THREE.Color).copy(scene.fog!.color);
     blend("key", U.keyCol.value as THREE.Color); blend("rim", U.rimCol.value as THREE.Color); blend("sh", U.shade.value as THREE.Color);
     U.rimI.value = P.A.rimI * wgt.a + P.B.rimI * wgt.b + P.C.rimI * wgt.c;
@@ -403,12 +406,16 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
     sun.position.set(camera.position.x + 80, camera.position.y + mix(240, 14, wgt.c), camera.position.z - 1500); sun.lookAt(camera.position);
     sun.scale.setScalar(mix(0.5, 1.3, wgt.c)); (sun.material as THREE.MeshBasicMaterial).opacity = 1 - wgt.b;
     // visibility by section
-    const a = tt < 12.85, b = lt > 11.8 && lt < 18.8, c = lt > 16.6 && lt < WRAP;
-    asteroidGroup.visible = a; streaks.visible = b; planet.visible = lt > 11.3 && lt < 18.9; cityGroup.visible = c;
-    if (a) placeRocks(lt);
-    // the planet grows out of the dark as the warp builds, and shrinks into the amber haze as it ends
-    const ps = mix(0.18, 1, sm(11.3, 13.4, lt)) * mix(1, 0.3, sm(15.9, 17.8, lt)); planet.scale.setScalar(ps);
-    planetHaze.value = clamp(sm(16.1, 18.0, lt) * 0.95 + (1 - sm(11.3, 12.4, lt)) * 0.6);
+    // the planet is swallowed by the amber haze at 17.3 s, the city is switched on behind that haze and resolves as it thins
+    const a = tt < 12.85, b = lt > 11.8 && lt < 17.3, c = lt > 17.25 && lt < WRAP;
+    asteroidGroup.visible = a; streaks.visible = b; planet.visible = lt > 11.3 && lt < 17.35; cityGroup.visible = c;
+    if (a) placeRocks(lt, warp);
+    // Dawid 8: the planet closes in through the whole warp. It lies ahead of the hero along PLANET_DIR (every warp shot looks
+    // that way, so it comes into view once and stays); its distance falls steadily from 48 to 1.08 sphere radii, so its disc
+    // grows from about 2 deg to 136 deg across and fills the frame by 16.6 s; then its face turns to the amber haze: the ship is in its sky
+    const ps = 1, x = clamp((lt - 11.3) / 5.6), f = mix(x, x * x * (3 - 2 * x), 0.3);
+    planet.position.copy(hero.position).addScaledVector(PLANET_DIR, pl.rS * Math.exp(mix(Math.log(Math.min(40, 25000 / pl.rS)), Math.log(1.08), f)));
+    planetHaze.value = clamp(sm(16.7, 17.3, lt) + (1 - sm(11.3, 12.4, lt)) * 0.6);
     planet.rotation.y = lt * 0.02;
     if (b) {
       // streaks never cross the planet: one whose head or tail is over the disc and ring is hidden
@@ -419,9 +426,9 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
         const len = Math.max(0.01, (0.4 + warp * 22) * (0.5 + 0.5 * Math.sin(i * 12.9))), x = camera.position.x + Math.cos(th) * r, y = camera.position.y + Math.sin(th) * r * 0.75;
         const over = sDir.set(x - camera.position.x, y - camera.position.y, zw - len / 2 - camera.position.z).normalize().dot(planetDir) > cosA || sDir.set(x - camera.position.x, y - camera.position.y, zw + len / 2 - camera.position.z).normalize().dot(planetDir) > cosA;
         dummy.position.set(x, y, zw); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, len); if (over) dummy.scale.setScalar(1e-4); dummy.updateMatrix(); streaks.setMatrixAt(i, dummy.matrix); }
-      streaks.instanceMatrix.needsUpdate = true; (streaks.material as THREE.MeshBasicMaterial).opacity = clamp(warp * 1.4);
+      streaks.instanceMatrix.needsUpdate = true; (streaks.material as THREE.MeshBasicMaterial).opacity = clamp(warp * 1.4) * (1 - sm(16.7, 17.2, lt)); // gone before the city is switched on
     }
-    if (c) { ground.position.set(camera.position.x, 0, camera.position.z); streetTex.offset.set(camera.position.x / GT, -camera.position.z / GT); } // world-fixed: the plane rides with the camera, the paving does not
+    if (c) { (ground.material as THREE.MeshBasicMaterial).opacity = sm(17.3, 18.2, lt); ground.position.set(camera.position.x, 0, camera.position.z); streetTex.offset.set(camera.position.x / GT, -camera.position.z / GT); } // world-fixed: the plane rides with the camera, the paving does not
     const fl = Math.max(bump(lt, FLASH[0]), bump(lt, FLASH[2])); // no flash at 18 s: the warp-to-city change is an amber haze, not a wash
     const fa = fl * 0.55; flashMat.opacity = fa; flash.visible = fa > 0.003; // a pulse, never a solid frame: 0.55 at most
     return fl;
