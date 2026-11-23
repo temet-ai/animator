@@ -218,7 +218,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
 
   // ---- ships ----------------------------------------------------------------------------------
   const hero = shipFrom(assets.ships.hero, { hull: "#f4ead2", trim: "#4f8fff", cockpit: "#7fb4ff", glow: "#9cc8ff", length: 8 }, reg); scene.add(hero);
-  const pursuers = [0, 1, 2].map((i) => { const s = shipFrom(assets.ships.pursuer, { hull: "#2a2420", trim: "#ffb347", cockpit: "#ffb347", glow: "#ffb347", length: 8 }, reg); s.scale.setScalar(1.5); scene.add(s); return s; });
+  const pursuers = [0, 1, 2].map((i) => { const s = shipFrom(assets.ships.pursuer, { hull: "#2a2420", trim: "#ffb347", cockpit: "#ffb347", glow: "#ffb347", length: 8 }, reg); s.scale.setScalar(1.5); s.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && (m as any).isMeshStandardMaterial) { m.emissive = new THREE.Color("#3a2616"); m.emissiveIntensity = 0.9; } }); scene.add(s); return s; });
   // metres behind the hero: 26 to 14 over the asteroid section, never closer than 14; spread wide so no wing overlaps the hero's hull
 const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [-8, 8.5, 0.5], PY = [1, -1, 4.5];
   const tracers = new THREE.InstancedMesh(reg(new THREE.BoxGeometry(0.12, 0.12, 5)), reg(new THREE.MeshBasicMaterial({ color: "#ffb347", fog: false })), 6); tracers.frustumCulled = false; scene.add(tracers);
@@ -297,7 +297,7 @@ const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [-8, 8.5, 0.5], PY = [1, -1, 
     else if (sh < 16.5) { rel(Pc, -14, 1.5, mix(14, -14, ez((sh - 14.5) / 2))); rel(Lc, 10, 4, -60); }
     else if (sh < 18) { rel(Pc, 0, 1.4, 9.5); rel(Lc, 0, 0.4, -26); }
     else if (sh < 21) { rel(Pc, 0, 1.6, 10); rel(Lc, 0, 0.2, -26); }
-    else if (sh < 24) { Pc.set(pathX(22.5) + 1.5, 1.6, zOf(22.5)); Lc.copy(hp); }
+    else if (sh < 24) { Pc.set(pathX(22.5) + 7, 2.2, zOf(22.5)); Lc.copy(hp); }
     else if (sh < 26) { rel(Pc, -6, 0.5, mix(-7, 7, ez((sh - 24) / 2))); Lc.copy(Pc).add(cp.set(1, 0, 0)); }
     else if (sh < 28) { rel(Pc, 3, 2, -4); rel(Lc, 0, 0.3, 24); }
     else { const u = sm(29.0, 29.75, sh); rel(Pc, -10, 16, 28); rel(Lc, 0, 6, -60); const P2 = new THREE.Vector3(), L2 = new THREE.Vector3(); OPEN(P2, L2, 0); Pc.lerp(P2, u); Lc.lerp(L2, u); }
@@ -330,7 +330,7 @@ const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [-8, 8.5, 0.5], PY = [1, -1, 
     planet.rotation.y = lt * 0.02;
     if (c) { ground.position.set(camera.position.x, 0, camera.position.z); gridTex.offset.set(-camera.position.x / GT, -camera.position.z / GT); }
     const fl = Math.max(bump(lt, FLASH[0]), bump(lt, FLASH[1]), bump(lt, FLASH[2]));
-    flashMat.opacity = fl; flash.visible = fl > 0.003;
+    const fa = fl * 0.55; flashMat.opacity = fa; flash.visible = fa > 0.003; // a pulse, never a solid frame: 0.55 at most
     last = { t: lt, tt, hero: hp.toArray(), camera: camera.position.toArray(), flash: fl, warp, rocks: rocks.length };
     composer.render();
   }
