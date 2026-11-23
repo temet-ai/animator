@@ -3,7 +3,7 @@
 // inside the frame, a rotational shake at speed (rotation, so the position stays smooth), the fov,
 // and the name of the shot it is in (for the probe).
 import * as THREE from "three";
-import { WRAP, clamp, mix, pathX, pathY } from "./motion";
+import { WRAP, clamp, heroJink, mix, pathX, pathY } from "./motion";
 
 export const SHOTS: [number, number, string][] = [[0, 3, "open"], [3, 6, "side"], [6, 9, "lookback"], [9, 12.6, "overhead"], [12.6, 14.6, "warp-in"], [14.6, 16.6, "planet-pass"], [16.6, 18.6, "descent"], [18.6, 21, "city-chase"], [21, 23.3, "street"], [23.3, 25.8, "side-city"], [25.8, 27.8, "close"], [27.8, 30, "wide"]];
 
@@ -19,6 +19,14 @@ const SM = [-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3], SW = [1, 2, 3, 4, 3, 2, 1];
 function smoothed(tt: number, out: THREE.Vector3) {
   let x = 0, y = 0, w = 0; for (let i = 0; i < SM.length; i++) { x += pathX(tt + SM[i]) * SW[i]; y += pathY(tt + SM[i]) * SW[i]; w += SW[i]; }
   return out.set(x / w - pathX(tt), y / w - pathY(tt), 0);
+}
+/** how much of the hero's evasions the lens follows: 35 % of them averaged over 1.2 s, so a break
+ *  shows as the hero darting across the frame (Dawid 12), not as the whole frame lurching */
+const JM = [-0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6], JW = [1, 2, 3, 4, 3, 2, 1], _jk = new THREE.Vector3();
+function jinkFollow(tt: number, out: THREE.Vector3) {
+  out.copy(heroJink(tt, _jk)).negate(); let w = 0; const acc = new THREE.Vector3();
+  for (let i = 0; i < JM.length; i++) { acc.addScaledVector(heroJink(tt + JM[i], _jk), JW[i]); w += JW[i]; }
+  return out.addScaledVector(acc, 0.35 / w);
 }
 
 export function createRig(camera: THREE.PerspectiveCamera) {
@@ -43,7 +51,7 @@ export function createRig(camera: THREE.PerspectiveCamera) {
   function aim(lt: number, hp: THREE.Vector3, bank: number, warp: number, wc: number) {
     const tt = lt >= WRAP ? lt - 30 : lt, sh = lt;
     shotName = SHOTS.find(([s0, s1]) => sh >= s0 && sh < s1)?.[2] ?? "wide";
-    hs.copy(hp).add(smoothed(tt, a));
+    hs.copy(hp).add(smoothed(tt, a)).add(jinkFollow(tt, b));
     const fov = 58 + 38 * warp + 6 * wc, halfV = (fov / 2) * Math.PI / 180;
     let frame = 0.62, roll = bank * 0.4;
     if (lt >= WRAP || sh < 3) OPEN(P, L, lt >= WRAP ? 0 : sh);
