@@ -20,8 +20,12 @@ const HELP = `anim <command> [scene] [options]
   shoot <scene> -t 1,2.5        stills at those seconds          -s 1440x810 --gpu --small --view JSON
   rec <scene> --from 0 --secs 8 frame-exact mp4                  --fps 30 -s 1280x720 --gpu
   sheet <scene>                 contact sheet over one loop      --n 16 --from 0 --to LOOP -s 480x270
-  gpucheck <scene> -t 1,2       same frames on SwiftShader and the real GPU; fails on a black or different frame
+  gpucheck <scene> [-t 1,2]     same frames on SwiftShader and the real GPU; fails on a black or different frame
+                                default: --n 8 times spread over the loop, so every section is seen
   perf <scene>                  ms per frame on the real GPU     --throttle 4 -s 1440x810 --small
+  motion <scene>                pass/fail foot checks over the loop: planted feet slide, sink or float
+                                (needs probe "feet": [[group, [x,y,z,ground], [x,y,z,ground]], ...])
+                                --fps 30 --slide 0.03 --gap 0.03 --from --to
   probe <scene> <name>          print scene probe values          --from 0 --to 4 --step 0.04
   page <url>                    screenshot a real page            -s 1440x900,390x844 --gpu --reduced --nogl --wait 1500
   cvd <png...>                  red-green colour-blind versions (deutan, protan) beside each image
@@ -36,7 +40,7 @@ const { values: o, positionals: [cmd, ...pos] } = parseArgs({
     t: { type: "string", short: "t" }, size: { type: "string", short: "s" }, out: { type: "string", short: "o" },
     gpu: { type: "boolean" }, small: { type: "boolean" }, view: { type: "string" },
     from: { type: "string" }, to: { type: "string" }, secs: { type: "string" }, fps: { type: "string" },
-    n: { type: "string" }, step: { type: "string" }, throttle: { type: "string" },
+    n: { type: "string" }, slide: { type: "string" }, gap: { type: "string" }, step: { type: "string" }, throttle: { type: "string" },
     to: { type: "string" }, reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
   },
 });
@@ -157,7 +161,7 @@ const commands = {
     console.log("software:", sw.meta.renderer, "\ngpu:     ", gp.meta.renderer);
     if (/swiftshader/i.test(gp.meta.renderer)) console.log("WARNING: the gpu run fell back to software; this check proves nothing");
     let bad = 0;
-    for (const t of times() ?? [0, sw.meta.POSTER_T, sw.meta.LOOP / 2]) {
+    for (const t of times() ?? Array.from({ length: num(o.n, 8) }, (_, i) => +((sw.meta.LOOP * (i + 0.5)) / num(o.n, 8)).toFixed(2))) {
       const a = await frame(sw.page, t), b = await frame(gp.page, t);
       const A = PNG.sync.read(a), B = PNG.sync.read(b), diff = new PNG({ width: A.width, height: A.height });
       const ratio = pixelmatch(A.data, B.data, diff.data, A.width, A.height, { threshold: 0.2 }) / (A.width * A.height);
@@ -185,6 +189,40 @@ const commands = {
       requestAnimationFrame(f); }));
     console.log(JSON.stringify({ scene, size: `${W}x${H}`, small: !!o.small, throttle: num(o.throttle, 1), renderer: s.meta.renderer, ...r }));
     await s.close();
+  },
+
+  async motion([scene]) {
+    const s = await open(scene, "swiftshader", 64, 36);
+    const fps = num(o.fps, 30), from = num(o.from, 0), to = num(o.to, null) ?? s.meta.LOOP;
+    const maxSlide = num(o.slide, 0.03), maxGap = num(o.gap, 0.03);
+    const rows = await s.page.evaluate(([from, to, fps]) => {
+      const out = []; for (let t = from; t <= to; t += 1 / fps) { __anim.render(t); out.push([t, __anim.probe("feet")]); } return out;
+    }, [from, to, fps]);
+    await s.close();
+    if (!rows[0][1]) throw new Error(`scene ${scene} has no "feet" probe`);
+    let failed = 0;
+    for (let gi = 0; gi < rows[0][1].length; gi++) for (const side of [1, 2]) {
+      const name = `${rows[0][1][gi][0]} ${side === 1 ? "left" : "right"}`;
+      const f = rows.map(([t, p]) => ({ t, x: p[gi][side][0], y: p[gi][side][1], z: p[gi][side][2], g: p[gi][side][3] }));
+      // a foot is planted when it barely moves, sideways or up, for at least 3 frames running
+      const still = f.map((a, i) => { const b = f[Math.min(i + 1, f.length - 1)];
+        return Math.hypot(b.x - a.x, b.z - a.z) * fps < 0.15 && Math.abs(b.y - a.y) * fps < 0.15; });
+      const runs = []; let start = -1;
+      for (let i = 0; i <= f.length; i++) { if (i < f.length && still[i]) { if (start < 0) start = i; } else if (start >= 0) { if (i - start >= 3) runs.push([start, i - 1]); start = -1; } }
+      // the foot bone's height above the surface when planted on the flat floor is this figure's normal
+      const flat = runs.flatMap(([a, b]) => f.slice(a, b + 1)).filter((p) => Math.abs(p.g) < 1e-3).map((p) => p.y - p.g).sort((a, b) => a - b);
+      const base = flat.length ? flat[flat.length >> 1] : null;
+      let worstSlide = 0, slideAt = 0, worstGap = 0, gapAt = 0;
+      for (const [a, b] of runs) {
+        const d = Math.hypot(f[b].x - f[a].x, f[b].z - f[a].z); if (d > worstSlide) { worstSlide = d; slideAt = f[a].t; }
+        if (base !== null) for (let i = a; i <= b; i++) { const e = f[i].y - f[i].g - base; if (Math.abs(e) > Math.abs(worstGap)) { worstGap = e; gapAt = f[i].t; } }
+      }
+      const raised = [...new Set(runs.map(([a]) => f[a].g).filter((g) => g > 1e-3).map((g) => g.toFixed(2)))].sort((a, b) => a - b);
+      const bad = worstSlide > maxSlide || Math.abs(worstGap) > maxGap;
+      if (bad) failed++;
+      console.log(`${bad ? "FAIL" : "ok  "} ${name.padEnd(12)} plants ${String(runs.length).padStart(3)}  worst slide ${(worstSlide * 100).toFixed(1)} cm at ${slideAt.toFixed(2)}s  worst ${worstGap < 0 ? "sink" : "float"} ${(Math.abs(worstGap) * 100).toFixed(1)} cm at ${gapAt.toFixed(2)}s` + (raised.length ? `  planted on heights ${raised.join(" ")}` : ""));
+    }
+    if (failed) process.exitCode = 1;
   },
 
   async probe([scene, name]) {

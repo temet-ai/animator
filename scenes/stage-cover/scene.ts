@@ -1633,16 +1633,15 @@ export function createStage(
       renderer.setSize(w, h, false);
       composer.setSize(w, h, false);
     },
-    /** For checks: the feet of the first figure in each group, after the last render. */
+    /** For checks: the feet of the first figure in each group after the last render, each as
+     * [x, y, z, height of the surface under it]. */
     feet() {
       return rigs.map((r) => [
         r.g.name,
-        ...[0, 1].map((side) =>
-          r.figures[0]
-            .footAt(side, new THREE.Vector3())
-            .toArray()
-            .map((n) => +n.toFixed(4)),
-        ),
+        ...[0, 1].map((side) => {
+          const f = r.figures[0].footAt(side, new THREE.Vector3());
+          return [f.x, f.y, f.z, groundAt(f.x, f.z, flights)].map((n) => +n.toFixed(4));
+        }),
       ]);
     },
     stats() {

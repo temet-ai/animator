@@ -31,3 +31,11 @@ Open when last shown (23 November):
 - tier figures behind the drum show only as heads;
 - hands look blocky up close;
 - there is no sound.
+
+Found by `anim motion` (23 November, first run):
+- Stair walkers plant on only a few tread heights: the left foot on 0.20, 1.00 and 1.20, and the
+  right foot only on 1.20 (the tier). On the stairs the feet move while they should be planted,
+  so the climb is not yet foot-by-foot on every tread.
+- The outer ring's right foot is planted once in the whole loop, and the left 48 times. Check
+  whether the clap clip steps, or the right foot slides.
+- The tier group's left foot slides 3.3 cm at 47.5 s, the blend into the jump section.

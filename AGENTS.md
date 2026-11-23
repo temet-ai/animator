@@ -12,7 +12,7 @@ out means a check is missing. Add it to `tools/anim.mjs` and write a lesson.
 
 1. Read `lessons/` in full. It is short.
 2. Read `.claude/skills/animate/SKILL.md`, the work loop.
-3. `docs/research-best-in-breed.md` lists outside tools and techniques, with a verdict on each.
+3. `docs/roadmap.md` is what to build next, ranked. `docs/research-best-in-breed.md` lists outside tools and techniques, with a verdict on each.
    Check it before building anything yourself.
 
 ## The scene contract

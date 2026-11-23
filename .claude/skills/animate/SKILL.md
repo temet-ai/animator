@@ -35,8 +35,8 @@ description: The work loop for making or changing a real-time three.js animation
    hands, feet on the ground, faces, and poses a real person would make.
 3. `anim rec <scene>` across a section change and along any path with steps. Look at the frames
    in `<out>.frames/`, not only the mp4.
-4. `anim probe <scene> <name>` for anything with a number: feet planted, heights, gaps.
-5. `anim gpucheck <scene>` after any change to rendering, materials or effects. Check that the
+4. `anim motion <scene>`: planted feet over the whole loop. It fails on a slide or a sink/float over 3 cm, and lists the heights feet were planted on (every stair tread should appear). Use `anim probe` to dig into a failure.
+5. `anim gpucheck <scene>` (8 times across the loop) after any change to rendering, materials or effects. Check that the
    GPU line names the NVIDIA card.
 6. `anim cvd` on the sheet: do the colours stay apart in deutan and protan?
 7. `anim perf <scene> --throttle 4` and `--small`: is it inside the budget?
