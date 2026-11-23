@@ -14,7 +14,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const { values: o, positionals: [scene] } = parseArgs({ allowPositionals: true, options: { iterations: { type: "string" }, lanes: { type: "string" }, backend: { type: "string" } } });
+const { values: o, positionals: [scene] } = parseArgs({ allowPositionals: true, options: { iterations: { type: "string" }, lanes: { type: "string" }, items: { type: "string" }, backend: { type: "string" } } });
 if (!scene) { console.error("usage: lanes.mjs <scene> [--iterations N] [--lanes a,b,c]"); process.exit(1); }
 
 const AREAS = {
@@ -31,7 +31,15 @@ const AREAS = {
     area: "MOTION, PHYSICS AND WEAPONS: real evasion (Dawid item 12: hard breaks, rolls and jinks timed to the shot or rock that threatens, with anticipation and settle, never a constant wobble), shots fired with lib/weapons.ts from real gun positions on the ships, hitting rocks and ships with impacts (Dawid items 3 and 5), ships flying level in the city (item 9), the hero's and pursuers' paths, speed and acceleration, banking into turns, pursuers behind the hero and closing in, near misses that keep a gap, speed cues (near rocks and debris streaming past, parallax), warp streaks in the direction of travel, secondary motion (engine flicker, tumbling debris). Findings in the motion pass and every FAILED line from anim physics.",
   },
 };
-const lanes = (o.lanes ?? "camera,look,motion").split(",");
+// --items 2,11,12: one lane per item of Dawid's list (scenes/<scene>/dawid.md), each fixing only
+// that item; --items open adds a "rest" lane that checks every other item and fixes what isn't.
+if (o.items) {
+  const text = fs.readFileSync(path.join(ROOT, "scenes", scene, "dawid.md"), "utf8");
+  const items = Object.fromEntries([...text.matchAll(/^(\d+)\. \*\*(.+?)\*\*([\s\S]*?)(?=^\d+\. \*\*|^After |(?![\s\S]))/gm)].map((m) => [m[1], (m[2] + m[3]).replace(/\s+/g, " ").trim()]));
+  for (const n of o.items.split(",").filter((x) => x !== "rest")) AREAS[`item${n}`] = { files: "whatever this item needs, and nothing else", area: `DAWID ITEM ${n} ONLY: ${items[n]}` };
+  if (o.items.split(",").includes("rest")) AREAS.rest = { files: "whatever each fix needs", area: `every other item in scenes/${scene}/dawid.md (not ${o.items.split(",").filter((x) => x !== "rest").join(", ")}): check each against frames with anim shoot and anim look, and fix any that is not fixed` };
+}
+const lanes = (o.lanes ?? (o.items ? o.items.split(",").map((n) => (n === "rest" ? "rest" : `item${n}`)).join(",") : "camera,look,motion")).split(",");
 const iterations = Number(o.iterations ?? 3);
 const git = (args, cwd = ROOT) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 const sh = (cmd, args, cwd) => new Promise((res) => { const c = spawn(cmd, args, { cwd }); let out = ""; c.stdout.on("data", (d) => (out += d)); c.stderr.on("data", (d) => (out += d)); c.on("close", (code) => res({ code, out })); });
