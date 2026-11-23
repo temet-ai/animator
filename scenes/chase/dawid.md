@@ -5,7 +5,9 @@ number; lanes fix these before anything in the review.
 
 1. **Ships fly sideways.** "they are not even facing the right directions, they all point in weird
    directions". Fixed in the motion lane (noses from orient.json); confirm in every frame.
-2. **Engines in the wrong place.** "giant holes... where i assume thrusters are supposed to be on
+2. **Engines in the wrong place.** Still open after the first merge (23 Nov, 14:00): "the thruster
+   hole still exists in the ship". The nozzles show as holes in the hull; fill each with a lit
+   nozzle and the thrust must come out of it. "giant holes... where i assume thrusters are supposed to be on
    the wings... but then the thrust comes from the back?" Thrust must come out of the model's own
    nozzles (find them in the model; the wing pods' openings are engines), pointing backwards,
    with a glow inside each nozzle.
@@ -25,3 +27,13 @@ number; lanes fix these before anything in the review.
 9. **Ships flying straight up in the city.** A ship pointing vertically between towers; flight in
    the city is level, banking through turns.
 10. **Scenes drop in weirdly.** Things pop in mid-shot; sections cut in without a transition.
+
+After the first merged render (14:00) Dawid said "thats a lot better", and added:
+
+11. **The explosions are weak.** "the explosions are kind of meh". A hit needs a real burst: a hot
+    core, an expanding shock ring, debris flying out and tumbling, smoke that lingers, and light
+    from the blast on nearby hulls and rocks.
+12. **The ships sway instead of dodging.** "the ships just seem to be swaying and not actually
+    properly dodging". Evasion has a cause and a shape: a hard break, roll or jink at the moment a
+    shot or rock threatens, with anticipation, the move itself and a settle. Not a constant
+    sine-wave wobble.

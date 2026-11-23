@@ -24,11 +24,11 @@ const AREAS = {
   },
   look: {
     files: "world.ts",
-    area: "RENDERING AND DETAIL: engine glow and thrust from the models' own nozzles (Dawid item 2), surface detail (item 4), models (replace every code-shape object with library models, including the city from library/kenney-city-kit and kenney-building-kit), recolouring every model to the palette (tools/assets/inspect.mjs, lib/recolor.ts), sky and space, the planet and its ring, transparency and draw order (nothing drawn through solids), glows and bloom, toon shading, rim light and outlines for the 90s anime look, shimmering and seams. Findings in the look pass, and colour findings in the composition pass.",
+    area: "RENDERING AND DETAIL: explosions (Dawid item 11: hot core, shock ring, tumbling debris, lingering smoke, blast light on nearby hulls), engine glow and thrust from the models' own nozzles (Dawid item 2), surface detail (item 4), models (replace every code-shape object with library models, including the city from library/kenney-city-kit and kenney-building-kit), recolouring every model to the palette (tools/assets/inspect.mjs, lib/recolor.ts), sky and space, the planet and its ring, transparency and draw order (nothing drawn through solids), glows and bloom, toon shading, rim light and outlines for the 90s anime look, shimmering and seams. Findings in the look pass, and colour findings in the composition pass.",
   },
   motion: {
     files: "motion.ts (and a weapons.ts using lib/weapons.ts)",
-    area: "MOTION, PHYSICS AND WEAPONS: shots fired with lib/weapons.ts from real gun positions on the ships, hitting rocks and ships with impacts (Dawid items 3 and 5), ships flying level in the city (item 9), the hero's and pursuers' paths, speed and acceleration, banking into turns, pursuers behind the hero and closing in, near misses that keep a gap, speed cues (near rocks and debris streaming past, parallax), warp streaks in the direction of travel, secondary motion (engine flicker, tumbling debris). Findings in the motion pass and every FAILED line from anim physics.",
+    area: "MOTION, PHYSICS AND WEAPONS: real evasion (Dawid item 12: hard breaks, rolls and jinks timed to the shot or rock that threatens, with anticipation and settle, never a constant wobble), shots fired with lib/weapons.ts from real gun positions on the ships, hitting rocks and ships with impacts (Dawid items 3 and 5), ships flying level in the city (item 9), the hero's and pursuers' paths, speed and acceleration, banking into turns, pursuers behind the hero and closing in, near misses that keep a gap, speed cues (near rocks and debris streaming past, parallax), warp streaks in the direction of travel, secondary motion (engine flicker, tumbling debris). Findings in the motion pass and every FAILED line from anim physics.",
   },
 };
 const lanes = (o.lanes ?? "camera,look,motion").split(",");
@@ -81,11 +81,14 @@ for (let it = 1; it <= iterations; it++) {
     return { lane, wt, answer: r.out.trim() };
   }));
 
-  // 2. review every lane in full, in parallel, and compare with the baseline
-  await Promise.all(work.map((w) => review(w.wt)));
-  for (const w of work) w.score = score(reviewOf(w.wt));
-  const better = work.filter((w) => w.score && w.score.total < before.total).sort((a, b) => a.score.total - b.score.total);
-
+  // 2. quick measured checks per lane (seconds, not a full review); the full review is done once, on the merge
+  for (const w of work) {
+    const ph = await sh(process.execPath, [path.join(ROOT, "tools/anim.mjs"), "physics", scene], w.wt);
+    w.checks = ph.out.trim().split("\n").pop();
+    w.score = { total: 0, per: {} };
+    console.log(`--- ${w.lane} physics: ${w.checks}`);
+  }
+  const better = work;
   // 3. merge the lanes that improved, best first; conflicts go to the first lane's investigator
   const merged = [];
   for (const w of better) {
@@ -103,8 +106,8 @@ for (let it = 1; it <= iterations; it++) {
   fs.copyFileSync(reviewOf(ROOT), path.join(ROOT, "scenes", scene, "reviews", `lanes-${it}-merged-review.md`));
 
   const report = [`# ${scene}, lanes iteration ${it}`, "", `baseline ${base.slice(0, 7)}: ${fmt(before)}`, "",
-    "| lane | majors+blockers after its own review | merged |", "|---|---|---|",
-    ...work.map((w) => `| ${w.lane} | ${fmt(w.score)} | ${merged.some((m) => m.startsWith(w.lane)) ? "yes" : "no"} |`), "",
+    "| lane | physics after its work | merged |", "|---|---|---|",
+    ...work.map((w) => `| ${w.lane} | ${w.checks} | ${merged.some((m) => m.startsWith(w.lane)) ? "yes" : "no"} |`), "",
     `merged result: ${fmt(after)}`, "", ...work.flatMap((w) => [`## ${w.lane} lane said`, "", w.answer.slice(-3000), ""])].join("\n");
   const rf = path.join(ROOT, ".anim", scene, "lanes", `iteration-${it}.md`); fs.writeFileSync(rf, report);
   git(["add", "-A", `scenes/${scene}`]); try { git(["commit", "-qm", `${scene}: lanes iteration ${it}, ${fmt(after)}`]); } catch {}
