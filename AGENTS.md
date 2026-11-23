@@ -37,10 +37,17 @@ npm run anim -- page <url> [--gpu] [--reduced] [--nogl]
 npm run anim -- cvd <png...>                       # red-green colour-blind versions
 npm run anim -- sync <scene> [--to DIR]            # copy into the site that uses it
 node tools/assets/strip.mjs in.glb out.glb --keep 'Walk$|Jump$'
+node tools/assets/inspect.mjs model.glb            # how it is coloured: materials, atlas swatches
+npm run anim -- models a.glb b.glb -q "which..."     # see candidate models
+npm run anim -- status <scene>                     # review running? verdict? changed since?
 ```
 
 Output goes to `.anim/<scene>/out/`, which git ignores. A review clip worth keeping goes in
 `scenes/<scene>/reviews/`.
+
+## Library and recolouring
+
+`library/*/INDEX.md` lists CC0 models. `lib/recolor.ts` recolours them to a scene's palette.
 
 ## Machine
 

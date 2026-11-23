@@ -10,8 +10,11 @@ check can test belongs in `tools/anim.mjs` too.
   `library/` (`lessons/made-figures-not-code-shapes.md`). Build from code only what no model is:
   light, streaks, particles, rings, sky, ground grids.
 - **Recolour every model to the scene's palette.** Library models come with their own colours
-  (magenta hulls, teal canopies). Replace each material's colour by its name or role, the way
-  the stage cover recolours its people (`scenes/stage-cover/skinned.ts`, `prepare`). Before
+  (magenta hulls, teal canopies). Run `node tools/assets/inspect.mjs <glb>` to
+  see how a model is coloured. Quaternius models paint every part from one swatch texture
+  (the inspector lists each swatch with its share of the surface), so use
+  `recolorAtlas(root, { "#476527": "#f2e6cc" })` from `lib/recolor.ts`. Kenney models use named
+  materials (window, roof, border), so use `recolorMaterials`. Never guess at a texture. Before
   choosing a model, look at it with `anim models <glb...> -q "..."`.
 - **The hero reads at 390 px wide.** Make it at least a sixth of the frame width in most shots,
   with a silhouette and a colour nobody else has. (Chase review: a 45 px hero and 25 px

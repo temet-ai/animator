@@ -13,7 +13,7 @@ kind = "folder"
 name = "animator"
 path = "~/projects/temet/animator"
 about = "the animator repo: AGENTS.md, lessons/, docs/, scenes/<name>/ (scene code, brief.md, scene.json, assets), lib/contract.ts, tools/anim.mjs"
-exclude = ["node_modules/**", ".anim/*/out/*.frames/**", ".git/**", "*.glb", "*.mp4", "*.png", "*.webp", ".env*"]
+exclude = ["node_modules/**", ".anim/*/out/*.frames/**", ".git/**", ".env*"]
 
 [[roles]]
 name = "scene-builder"
