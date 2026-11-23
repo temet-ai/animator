@@ -50,6 +50,10 @@ check can test belongs in `tools/anim.mjs` too.
 
 ## Motion and physics
 
+- **Craft fly nose first.** Load every model with `lib/models.ts` from its pack's `orient.json`.
+  Engines sit at the tail and point backwards; shots leave the guns along the nose. Never infer
+  a nose from a bounding box.
+
 Checked by `anim physics`; the review fails on what it flags.
 
 - **Craft have mass.** Accelerate and turn over at least 0.3 s. Keep acceleration under about

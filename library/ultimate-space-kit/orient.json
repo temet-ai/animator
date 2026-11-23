@@ -1,0 +1,7 @@
+{
+  "_about": "Which local axis each model's nose and top point along, checked by eye from `anim models --top` (axes drawn: +x red, +y green, +z blue). lib/models.ts turns every model so its nose is -z and its top is +y. Never guess a nose from the bounding box: wingspans are often longer than hulls.",
+  "spaceship-Jqfed124pQ.glb": { "nose": "+z", "up": "+y", "checked": "2026-11-23, top view" },
+  "spaceship-u105mYHLHU.glb": { "nose": "+z", "up": "+y", "checked": "2026-11-23, top view" },
+  "spaceship-uCeLfsdmNP.glb": { "nose": "+z", "up": "+y", "checked": "2026-11-23, top view" },
+  "spaceship-VSxUAFhzbA.glb": { "nose": "+z", "up": "+y", "checked": "2026-11-23, top view" }
+}

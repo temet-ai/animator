@@ -15,4 +15,5 @@ and build that check into `tools/anim.mjs`.
 | [one-light-colour](one-light-colour.md) | `anim sheet`, then `anim cvd` |
 | [fit-the-walk-to-the-beat](fit-the-walk-to-the-beat.md) | `anim motion` |
 | [trust-a-trace-over-a-detector](trust-a-trace-over-a-detector.md) | `anim probe` |
+| [ships-fly-sideways](ships-fly-sideways.md) | `anim physics` (nose against velocity) |
 | [how-dawid-reviews](how-dawid-reviews.md) | (how to work) |

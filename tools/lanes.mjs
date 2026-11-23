@@ -14,7 +14,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const { values: o, positionals: [scene] } = parseArgs({ allowPositionals: true, options: { iterations: { type: "string" }, lanes: { type: "string" } } });
+const { values: o, positionals: [scene] } = parseArgs({ allowPositionals: true, options: { iterations: { type: "string" }, lanes: { type: "string" }, backend: { type: "string" } } });
 if (!scene) { console.error("usage: lanes.mjs <scene> [--iterations N] [--lanes a,b,c]"); process.exit(1); }
 
 const AREAS = {
@@ -71,7 +71,7 @@ for (let it = 1; it <= iterations; it++) {
     const wt = prepare(lane, base), a = AREAS[lane];
     const q = `You are the ${lane} lane on the ${scene} scene, working in this repo copy; other lanes work other areas in parallel and are merged after. Your area: ${a.area}\nFix EVERY finding in your area in .anim/${scene}/out/review.md, not just the top few, biggest first. Change only ${a.files} unless a fix truly needs another file. Use the repo's tools (kit/roles/scene-builder.md lists them) and check your work with anim shoot, anim look, anim physics and anim timing. Do NOT start anim review: the lanes are reviewed together after. When done, commit your changes with git in this repo copy, and answer with what you fixed, what you could not, and why.`;
     const t0 = Date.now();
-    const r = await sh(process.execPath, [path.join(ROOT, "tools/kit-ask.mjs"), "--lane", `${scene}-${lane}`, "--dir", wt, ...(it > 1 ? ["--continue"] : []), q], wt);
+    const r = await sh(process.execPath, [path.join(ROOT, "tools/kit-ask.mjs"), "--backend", o.backend ?? "claude", "--lane", `${scene}-${lane}`, "--dir", wt, ...(it > 1 ? ["--continue"] : []), q], wt);
     try { git(["add", "-A"], wt); git(["commit", "-qm", `${scene} ${lane} lane, iteration ${it}`], wt); } catch {}
     console.log(`--- ${lane} lane finished in ${Math.round((Date.now() - t0) / 60000)} min`);
     return { lane, wt, answer: r.out.trim() };

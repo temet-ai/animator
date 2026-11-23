@@ -20,10 +20,18 @@ const scene: SceneModule = {
     const b = new THREE.Box3().setFromObject(m), size = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3());
     const grid = new THREE.GridHelper(Math.ceil(Math.max(size.x, size.z) * 1.6), Math.ceil(Math.max(size.x, size.z) * 1.6), "#5a5048", "#40382f");
     grid.position.y = b.min.y; s.add(grid);
+    // axes from the model's centre: +x red, +y green, +z blue, each with a ball at its tip
+    const L = Math.max(size.x, size.y, size.z) * 0.75;
+    for (const [d, col] of [[[1, 0, 0], "#ff3030"], [[0, 1, 0], "#30d030"], [[0, 0, 1], "#3070ff"]] as const) {
+      const end = new THREE.Vector3(...d).multiplyScalar(L).add(c);
+      s.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([c, end]), new THREE.LineBasicMaterial({ color: col, depthTest: false })));
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(L * 0.05), new THREE.MeshBasicMaterial({ color: col, depthTest: false })); ball.position.copy(end); ball.renderOrder = 9; s.add(ball);
+    }
+    const top = new URLSearchParams(location.search).has("top");
     const cam = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
     const rad = size.length() / 2;
     return {
-      render(t) { const a = 0.8 + t * Math.PI * 2; cam.position.set(c.x + Math.sin(a) * rad * 2.6, c.y + rad * 1.1, c.z + Math.cos(a) * rad * 2.6); cam.lookAt(c); r.render(s, cam); },
+      render(t) { if (top) { cam.position.set(c.x, c.y + rad * 3.2, c.z + 0.001); cam.up.set(0, 0, -1); cam.lookAt(c); r.render(s, cam); return; } const a = 0.8 + t * Math.PI * 2; cam.position.set(c.x + Math.sin(a) * rad * 2.6, c.y + rad * 1.1, c.z + Math.cos(a) * rad * 2.6); cam.lookAt(c); r.render(s, cam); },
       resize(w, h) { r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); },
       dispose() { r.dispose(); },
       stats: () => ({ size: size.toArray().map((v) => +v.toFixed(2)) }),

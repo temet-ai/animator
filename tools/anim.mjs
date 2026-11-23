@@ -36,7 +36,7 @@ const HELP = `anim <command> [scene] [options]
   page <url>                    screenshot a real page            -s 1440x900,390x844 --gpu --reduced --nogl --wait 1500
   cvd <png...>                  red-green colour-blind versions (deutan, protan) beside each image
   sync <scene> [--to DIR]       copy the scene's files to where it is used (scene.json "live")
-  review <scene> [--bg]         three reviewers at once: composition and colour (sheet, colour-blind, transitions,
+  review <scene> [--bg]         four reviewers at once: THE GATE (6 random full-size frames: would this go on the site?), composition and colour (sheet, colour-blind, transitions,
                                 phone), rendering and detail (close-ups), motion, physics and timing (filmstrips plus
                                 anim physics and anim timing); PASS only when all three pass. Judged against
                                 the brief and lessons; prints PASS or REVISE with findings; exit 1 on REVISE
@@ -56,7 +56,7 @@ const { values: o, positionals: [cmd, ...pos] } = parseArgs({
     gpu: { type: "boolean" }, small: { type: "boolean" }, view: { type: "string" },
     from: { type: "string" }, to: { type: "string" }, secs: { type: "string" }, fps: { type: "string" },
     n: { type: "string" }, slide: { type: "string" }, gap: { type: "string" }, step: { type: "string" }, throttle: { type: "string" },
-    to: { type: "string" }, bg: { type: "boolean" }, model: { type: "string" }, extra: { type: "string" }, q: { type: "string", short: "q" }, at: { type: "string" }, pass: { type: "string" }, qs: { type: "string" }, reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
+    to: { type: "string" }, bg: { type: "boolean" }, model: { type: "string" }, extra: { type: "string" }, q: { type: "string", short: "q" }, top: { type: "boolean" }, seed: { type: "string" }, at: { type: "string" }, pass: { type: "string" }, qs: { type: "string" }, reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
   },
 });
 
@@ -192,7 +192,25 @@ async function physicsReport(scene) {
       const up = rotate(tr[i + 1].a.quat, [0, 1, 0]), roll = dot(up, side);
       turns++; if (Math.sign(roll) === Math.sign(lat) && Math.abs(roll) > 0.05) against++;
     }
-    const l = `${name} (${kind}): speed median ${med.toFixed(1)} m/s, max ${Math.max(...speeds).toFixed(1)}; max acceleration ${maxAcc[0].toFixed(1)} g at ${maxAcc[1].toFixed(2)}s; teleports ${jumps.length}${jumps.length ? " at " + jumps.slice(0, 5).map((j) => j[1].toFixed(2) + "s").join(", ") : ""}${turns ? `; banks against the turn in ${against} of ${turns} turning frames` : kind !== "prop" ? "; never turns hard enough to bank" : ""}`;
+    // heading: does the craft point where it flies? Compare its forward axis with its velocity.
+    // The probe may say which local axis is the nose (forward: [0,0,1]); otherwise each local axis is tried.
+    let heading = "";
+    if (kind !== "prop") {
+      if (!tr[0].a.forward) bad.push(`${name}: its nose is unknown (load it with lib/models.ts so the probe knows which way it points)`);
+      const axes = tr[0].a.forward ? [tr[0].a.forward] : [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+      const errs = axes.map(() => []);
+      for (let i = 0; i < vel.length; i++) { const sp = len(vel[i]); if (sp < 2) continue; const v = vel[i].map((c) => c / sp);
+        axes.forEach((ax, k) => errs[k].push(Math.acos(Math.max(-1, Math.min(1, dot(rotate(tr[i + 1].a.quat, ax), v)))) * 180 / Math.PI)); }
+      if (errs[0].length) {
+        const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+        const best = errs.map((e, k) => [med(e), k]).sort((a, b) => a[0] - b[0])[0];
+        const e = errs[best[1]], off = e.filter((x) => x > 30).length / e.length;
+        const axisName = (ax) => (ax[0] ? (ax[0] > 0 ? "+x" : "-x") : ax[1] ? (ax[1] > 0 ? "+y" : "-y") : ax[2] > 0 ? "+z" : "-z");
+        heading = `; nose ${tr[0].a.forward ? "(declared " + axisName(axes[0]) + ")" : "(best axis " + axisName(axes[best[1]]) + ")"} off the direction of flight by median ${best[0].toFixed(0)} deg, over 30 deg in ${(off * 100).toFixed(0)}% of moving frames`;
+        if (best[0] > 20 || off > 0.2) bad.push(`${name} does not face where it flies (median ${best[0].toFixed(0)} deg off)`);
+      }
+    }
+    const l = `${name} (${kind}): speed median ${med.toFixed(1)} m/s, max ${Math.max(...speeds).toFixed(1)}; max acceleration ${maxAcc[0].toFixed(1)} g at ${maxAcc[1].toFixed(2)}s; teleports ${jumps.length}${jumps.length ? " at " + jumps.slice(0, 5).map((j) => j[1].toFixed(2) + "s").join(", ") : ""}${heading}${turns ? `; banks against the turn in ${against} of ${turns} turning frames` : kind !== "prop" ? "; never turns hard enough to bank" : ""}`;
     lines.push(l);
     if (jumps.length && kind !== "prop") bad.push(`${name} teleports`);
     if (kind !== "prop" && maxAcc[0] > 15) bad.push(`${name} accelerates at ${maxAcc[0].toFixed(0)} g`);
@@ -489,10 +507,16 @@ const commands = {
     const phys = await physicsReport(scene), tim = await timingReport(scene);
     const measured = `Measured by anim physics:\n${phys.text}\n${phys.bad.length ? "FAILED: " + phys.bad.join("; ") : "physics checks passed"}\n\nMeasured by anim timing:\n${tim.text}\n${tim.bad.length ? "FAILED: " + tim.bad.join("; ") : "timing checks passed"}`;
     fs.writeFileSync(path.join(dir, "measured.txt"), measured);
+    const gs = await open(scene, "swiftshader", 1920, 1080), gdir = path.join(dir, "gate"); fs.rmSync(gdir, { recursive: true, force: true }); fs.mkdirSync(gdir);
+    let seed = Number(o.seed ?? Date.now() % 100000); const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const gateT = Array.from({ length: 6 }, () => +(rnd() * gs.meta.LOOP).toFixed(2)).sort((a, b) => a - b);
+    const gate = []; for (const t of gateT) { const f = path.join(gdir, `frame-${t}.png`); fs.writeFileSync(f, await frame(gs.page, t)); gate.push(f); }
+    await gs.close();
     const common = `The scene is "${scene}". Its brief is ${brief}. A previous review, if any, is ${path.join(dir, "review-previous.md")}: say which of its findings in your area are fixed. The builder's notes, if any, are ${path.join(ROOT, "scenes", scene, "notes.md")}. Read each image with the Read tool.`;
     const passes = {
       composition: { imgs: [sheet, sheet.replace(/\.png$/, "-deutan.png"), ...(strip ? [strip] : []), small], ask: `Your pass is COMPOSITION AND COLOUR: does each section show what the brief says; shots and framing; the hero readable and never hidden; the poster frame; colour per section and for a red-green colour-blind viewer. The images: a contact sheet of 16 frames over the loop; the same as a deuteranope sees it;${strip ? " each section change and the loop seam, 7 frames 0.2 s apart;" : ""} the poster frame at 390 px wide.` },
       look: { imgs: close, ask: `Your pass is RENDERING AND DETAIL, judged from close-ups cropped out of 1920x1080 frames: model detail and whether models look made or built from code shapes; materials and recolouring (no leftover stock colours); shading (toon ramp, rim light, outlines, specular), lighting direction and consistency, glow and bloom, transparency drawn wrongly (light through solids, sorting), aliasing and shimmering edges, texture blur, z-fighting, clipping through geometry, the 90s anime painted look.` },
+      gate: { imgs: gate, ask: `Your pass is THE GATE. These are 6 frames at random times, at full 1920x1080, as Dawid sees them when he pauses the video and zooms in. For each frame answer one question: would Dawid put this frame on temet.ai as it is? Judge it as a finished piece next to good 90s anime and good real-time work, not against earlier versions. For each frame give yes or no and the reasons you can see. Every "no" is a blocker. Be as harsh as he is: flat unlit shading, merged or unreadable shapes, a hero cut off or lost, a plume or flame in the wrong place, placeholder-looking buildings, and stock low-poly models all mean no.` },
       motion: { imgs: strips, ask: `Your pass is MOTION, PHYSICS AND TIMING. Images: one filmstrip per section, 8 frames over 1 s, labelled with times. Judge weight and inertia, banking into turns, ease in and out, anticipation and follow-through, secondary motion (engine flicker, debris, parallax), how speed is conveyed, and whether camera moves feel motivated. Then judge these measurements, which are facts, not opinions:\n${measured}\nEvery FAILED measurement is at least a major finding unless the brief explains it.` },
     };
     const { spawn } = await import("node:child_process");
@@ -533,7 +557,7 @@ const commands = {
     const page = await browser.newPage({ viewport: { width: w, height: h } });
     page.on("pageerror", (e) => console.error("pageerror:", e.message));
     for (let i = 0; i < abs.length; i++) {
-      await page.goto(`${srv.url}index.html?w=${w}&h=${h}&t=0&file=${encodeURIComponent(path.basename(abs[i]))}`);
+      await page.goto(`${srv.url}index.html?w=${w}&h=${h}&t=0&file=${encodeURIComponent(path.basename(abs[i]))}${o.top ? "&top" : ""}`);
       await page.waitForFunction(() => window.__ready, null, { timeout: 60000 });
       const sz = (await page.evaluate(() => __anim.stats())).size;
       const raw = path.join(dir, `raw-${i}.png`); await page.screenshot({ path: raw });

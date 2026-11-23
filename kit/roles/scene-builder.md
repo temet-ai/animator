@@ -9,6 +9,8 @@ Before you write code to measure, preview, recolour or load anything, check whet
 it already:
 - `node tools/assets/inspect.mjs <glb>`: how a model is coloured: its materials, or for an atlas,
   each swatch colour with its share of the surface.
+- `lib/models.ts`: `orient(model, orientJson[file])` turns a library model nose to -z; a model with no
+  recorded nose must be looked at (`anim models <glb> --top`) and added to `orient.json` first.
 - `lib/recolor.ts`: `recolorAtlas(root, {"#476527": "#f4ead2"})` swaps atlas swatches (Quaternius);
   `recolorMaterials(root, {window: "#ffd27a"})` sets colours by material name (Kenney).
 - `node tools/anim.mjs models <glb...> -q "..."`: a model looks at candidate models and answers.

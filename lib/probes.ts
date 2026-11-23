@@ -11,6 +11,8 @@ export interface ActorInfo {
   pos: number[]; quat: number[];
   /** a bounding radius (m): two actors closer than the sum of their radii touch */
   radius: number;
+  /** the local axis its nose points along (from lib/models.ts), when known */
+  forward?: number[];
   /** where it is on screen, 0..1 from the top left, or null when behind the camera */
   rect: number[] | null;
 }
@@ -32,7 +34,10 @@ export function actors(camera: THREE.Camera, list: [string, Kind, THREE.Object3D
       const xs = pts.map((p) => (p.x + 1) / 2), ys = pts.map((p) => (1 - p.y) / 2);
       rect = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map((n) => +n.toFixed(4));
     }
-    return { name, kind, pos: pos.map((n) => +n.toFixed(4)), quat: quat.map((n) => +n.toFixed(5)), radius, rect };
+    // the nose as recorded by lib/models.ts on the model's wrapper, anywhere inside this actor
+    let forward: number[] | undefined;
+    o.traverse((c) => { if (!forward && c.userData?.nose) { const w = new THREE.Quaternion(); c.getWorldQuaternion(w); const f = new THREE.Vector3(...(c.userData.nose as [number, number, number])).applyQuaternion(w).applyQuaternion(q.clone().invert()); forward = f.toArray().map((n) => +n.toFixed(4)); } });
+    return { name, kind, pos: pos.map((n) => +n.toFixed(4)), quat: quat.map((n) => +n.toFixed(5)), radius, rect, ...(forward ? { forward } : {}) };
   });
 }
 

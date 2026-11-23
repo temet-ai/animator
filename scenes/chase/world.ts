@@ -81,7 +81,10 @@ function shipFrom(root: THREE.Object3D, look: Look, reg: <T extends { dispose():
   ps.forEach((p) => p.g.applyMatrix4(M));
   // nose: the end whose cross-section is narrower; put it at -z
   const spread = (sign: number) => { let n = 0, s = 0; const L = Math.max(size.x, size.z); for (const p of ps) { const pos = p.g.attributes.position; for (let i = 0; i < pos.count; i++) if (pos.getZ(i) * sign > L * 0.25) { n++; s += Math.abs(pos.getX(i)); } } return n ? s / n : 0; };
-  if (spread(-1) > spread(1)) ps.forEach((p) => p.g.rotateY(Math.PI)); // the wider end is the tail
+  const flipped = spread(-1) > spread(1);
+  if (flipped) ps.forEach((p) => p.g.rotateY(Math.PI)); // the wider end is the tail
+  // where the model's real nose (+z, library/ultimate-space-kit/orient.json) ended up, for the physics check
+  const realNose = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn + (flipped ? Math.PI : 0));
   const k = look.length / Math.max(size.x, size.z); ps.forEach((p) => p.g.scale(k, k, k));
   const bb = new THREE.Box3(); ps.forEach((p) => { p.g.computeBoundingBox(); bb.union(p.g.boundingBox!); });
   const colour: Record<Role, THREE.Color> = { hull: new THREE.Color(look.hull), trim: new THREE.Color(look.trim), cockpit: new THREE.Color(look.cockpit), glow: new THREE.Color(look.glow) };
@@ -104,6 +107,7 @@ function shipFrom(root: THREE.Object3D, look: Look, reg: <T extends { dispose():
   const u = look.length / 3.2;
   const jet = new THREE.Mesh(reg(new THREE.ConeGeometry(0.18 * u, 1.0 * u, 8).rotateX(Math.PI / 2).translate(0, 0, rear + 0.55 * u)), reg(new THREE.MeshBasicMaterial({ color: look.glow }))); jet.name = "jet"; g.add(jet);
   const core = new THREE.Mesh(reg(new THREE.SphereGeometry(0.12 * u, 16, 12)), reg(new THREE.MeshBasicMaterial({ color: look.glow }))); core.position.z = rear; g.add(core);
+  g.userData.nose = realNose.toArray().map((n) => +n.toFixed(4));
   g.userData.triangles = count; g.userData.size = size.toArray().map((v) => +v.toFixed(2));
   return g;
 }
