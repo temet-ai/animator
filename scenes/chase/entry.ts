@@ -31,7 +31,7 @@ const PAL = {
 };
 function weights(t: number) {
   const b = sm(12.6, 13.6, t) * (1 - sm(17.4, 18.4, t));
-  const c = sm(17.4, 18.4, t) * (1 - sm(29.1, 29.9, t));
+  const c = sm(17.4, 18.4, t) * (1 - sm(29.6, 29.76, t));
   return { a: clamp(1 - b - c), b, c };
 }
 
@@ -220,7 +220,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
   const hero = shipFrom(assets.ships.hero, { hull: "#f4ead2", trim: "#4f8fff", cockpit: "#7fb4ff", glow: "#9cc8ff", length: 8 }, reg); scene.add(hero);
   const pursuers = [0, 1, 2].map((i) => { const s = shipFrom(assets.ships.pursuer, { hull: "#2a2420", trim: "#ffb347", cockpit: "#ffb347", glow: "#ffb347", length: 8 }, reg); s.scale.setScalar(1.5); s.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && (m as any).isMeshStandardMaterial) { m.emissive = new THREE.Color("#3a2616"); m.emissiveIntensity = 0.9; } }); scene.add(s); return s; });
   // metres behind the hero: 26 to 14 over the asteroid section, never closer than 14; spread wide so no wing overlaps the hero's hull
-const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [-12, 12, 0.5], PY = [1.5, -1.5, 7];
+const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [6, 15, 10.5], PY = [1.5, -2, 6];
   const tracers = new THREE.InstancedMesh(reg(new THREE.BoxGeometry(0.12, 0.12, 5)), reg(new THREE.MeshBasicMaterial({ color: "#ffb347", fog: false })), 6); tracers.frustumCulled = false; scene.add(tracers);
 
   // ---- warp: streaks that stretch with speed, planet with a ring -------------------------------
@@ -280,10 +280,10 @@ const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [-12, 12, 0.5], PY = [1.5, -1
     pathAt(tt, hp); const bank = clamp(-(pathX(tt + 0.06) - pathX(tt - 0.06)) / 0.12 * 0.07, -0.6, 0.6), pitch = clamp((pathY(tt + 0.06) - pathY(tt - 0.06)) / 0.12 * 0.05, -0.3, 0.3);
     hero.position.copy(hp); hero.rotation.set(pitch, 0, bank);
     (hero.getObjectByName("jet") as THREE.Mesh).scale.set(1, 1, 0.7 + 0.45 * warp + 0.1 * Math.sin(lt * 40));
-    const pvis = lt < 12.85 || (lt >= 25.8 && lt < 29.6) || lt >= WRAP ? 1 : 0;
+    const pvis = lt < 12.85 || (lt >= 25.8 && lt < WRAP) || lt >= WRAP ? 1 : 0;
     pursuers.forEach((s, i) => { const d = mix(PD0[i], PD1[i], sm(0, 12, lt)); pathAt(tOfZ(hp.z + d), s.position); s.position.x += PX[i] + 1.2 * Math.sin(lt * 1.7 + i); s.position.y += PY[i] + 0.6 * Math.sin(lt * 2.3 + i * 2);
       s.rotation.set(0, 0, -0.25 * Math.sin(lt * 1.7 + i)); s.visible = !!pvis; s.scale.setScalar(1.5); });
-    for (let i = 0; i < 6; i++) { const ph = (lt * 1.3 + i / 6) % 1, src = pursuers[i % 3].position; dummy.position.set(mix(src.x, hp.x + (i % 2 ? 3 : -3), ph), mix(src.y, hp.y, ph), mix(src.z - 3, hp.z + 4, ph)); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(pvis ? 1 : 0.0001); dummy.updateMatrix(); tracers.setMatrixAt(i, dummy.matrix); }
+    for (let i = 0; i < 6; i++) { const ph = (lt * 1.3 + i / 6) % 1, src = pursuers[i % 3].position; dummy.position.set(mix(src.x, hp.x + (i % 2 ? 9 : 7), ph * 0.8), mix(src.y, hp.y + 2, ph * 0.8), mix(src.z - 3, hp.z + 10, ph * 0.8)); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(pvis ? 1 : 0.0001); dummy.updateMatrix(); tracers.setMatrixAt(i, dummy.matrix); }
     tracers.instanceMatrix.needsUpdate = true;
     // camera: one shot per 2 to 4 s (brief.md), hard cuts between them, a few eased moves
     const sh = lt >= WRAP ? 0 : lt, ez = (x: number) => sm(0, 1, x), Pc = tmp, Lc = tmp2;
@@ -300,7 +300,7 @@ const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [-12, 12, 0.5], PY = [1.5, -1
     else if (sh < 24) { Pc.set(pathX(22.5) + 7, 2.2, zOf(22.5)); Lc.copy(hp); }
     else if (sh < 26) { rel(Pc, -6, 0.5, mix(-7, 7, ez((sh - 24) / 2))); Lc.copy(Pc).add(cp.set(1, 0, 0)); }
     else if (sh < 28) { rel(Pc, 3, 2, -4); rel(Lc, 0, 0.3, 24); }
-    else { const u = sm(29.0, 29.75, sh); rel(Pc, -10, 16, 28); rel(Lc, 0, 6, -60); const P2 = new THREE.Vector3(), L2 = new THREE.Vector3(); OPEN(P2, L2, 0); Pc.lerp(P2, u); Lc.lerp(L2, u); }
+    else { const u = sm(28.2, 29.75, sh); rel(Pc, -10, 16, 28); rel(Lc, 0, 6, -60); const P2 = new THREE.Vector3(), L2 = new THREE.Vector3(); OPEN(P2, L2, 0); Pc.lerp(P2, u); Lc.lerp(L2, u); }
     camera.position.copy(Pc);
     if (lt > 17 && lt < 29) camera.position.y = Math.max(camera.position.y, 1.2);
     camera.up.set(0, 1, 0); camera.lookAt(Lc); camera.rotateZ(bank * 0.5 + 0.012 * Math.sin(lt * 3.1) * (1 + warp * 3));
@@ -309,7 +309,10 @@ const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [-12, 12, 0.5], PY = [1.5, -1
     const P = PAL;
     const blend = (k: "top" | "mid" | "bot" | "fog" | "key" | "rim" | "hs" | "hg", out: THREE.Color) => out.setRGB(P.A[k].r * wgt.a + P.B[k].r * wgt.b + P.C[k].r * wgt.c, P.A[k].g * wgt.a + P.B[k].g * wgt.b + P.C[k].g * wgt.c, P.A[k].b * wgt.a + P.B[k].b * wgt.b + P.C[k].b * wgt.c);
     blend("top", skyU.top.value); blend("mid", skyU.mid.value); blend("bot", skyU.bot.value);
-    blend("fog", scene.fog!.color); (scene.fog as THREE.FogExp2).density = P.A.dens * wgt.a + P.B.dens * wgt.b + P.C.dens * wgt.c;
+    blend("fog", scene.fog!.color);
+    const haze = bump(lt, [17.0, 18.0, 18.9]); // warp to city: the sky and fog go amber and the towers come out of it
+    skyU.top.value.lerp(P.C.bot, haze * 0.9); skyU.mid.value.lerp(P.C.bot, haze * 0.9); skyU.bot.value.lerp(P.C.bot, haze * 0.9); scene.fog!.color.lerp(P.C.fog, haze);
+    (scene.fog as THREE.FogExp2).density = haze * 0.011 + P.A.dens * wgt.a + P.B.dens * wgt.b + P.C.dens * wgt.c;
     blend("key", key.color); key.intensity = P.A.keyI * wgt.a + P.B.keyI * wgt.b + P.C.keyI * wgt.c;
     blend("rim", rim.color); rim.intensity = P.A.rimI * wgt.a + P.B.rimI * wgt.b + P.C.rimI * wgt.c;
     blend("hs", hemi.color); blend("hg", hemi.groundColor);
@@ -317,7 +320,7 @@ const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [-12, 12, 0.5], PY = [1.5, -1
     sun.position.set(camera.position.x + 80, camera.position.y + mix(240, 14, wgt.c), camera.position.z - 1500); sun.lookAt(camera.position);
     sun.scale.setScalar(mix(0.5, 1.3, wgt.c)); (sun.material as THREE.MeshBasicMaterial).opacity = 1 - wgt.b;
     // visibility by section
-    const a = tt < 12.85, b = lt > 11.8 && lt < 18.8, c = lt > 17.95 && lt < 29.6;
+    const a = tt < 12.85, b = lt > 11.8 && lt < 18.8, c = lt > 17.3 && lt < WRAP;
     asteroidGroup.visible = a; streaks.visible = b; planet.visible = lt > 11.8 && lt < 18.8; cityGroup.visible = c;
     if (a) placeRocks(lt);
     if (b) {
@@ -329,7 +332,7 @@ const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [-12, 12, 0.5], PY = [1.5, -1
     }
     planet.rotation.y = lt * 0.02;
     if (c) { ground.position.set(camera.position.x, 0, camera.position.z); gridTex.offset.set(-camera.position.x / GT, -camera.position.z / GT); }
-    const fl = Math.max(bump(lt, FLASH[0]), bump(lt, FLASH[1]), bump(lt, FLASH[2]));
+    const fl = Math.max(bump(lt, FLASH[0]), bump(lt, FLASH[2])); // no flash at 18 s: the warp-to-city change is an amber haze, not a wash
     const fa = fl * 0.55; flashMat.opacity = fa; flash.visible = fa > 0.003; // a pulse, never a solid frame: 0.55 at most
     last = { t: lt, tt, hero: hp.toArray(), camera: camera.position.toArray(), flash: fl, warp, rocks: rocks.length };
     composer.render();
