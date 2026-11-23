@@ -10,6 +10,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { SceneModule } from "../../lib/contract";
+import { actors, cameraInfo } from "../../lib/probes";
 
 export const LOOP = 30;
 /** the one place the sections' times live; everything else reads these */
@@ -36,7 +37,7 @@ function weights(t: number) {
 }
 
 // ---- the flight: speed table, then the path as functions of time ------------------------------
-const speed = (t: number) => 40 + 180 * sm(12.4, 14.4, t) - 170 * sm(16.2, 18.0, t);
+const speed = (t: number) => 40 + 180 * sm(12.2, 15.0, t) - 170 * sm(15.8, 18.4, t);
 const DT = 0.005, T0 = -1;
 const NT = Math.round((LOOP - T0) / DT) + 1;
 const cum = new Float64Array(NT);
@@ -127,7 +128,7 @@ function shipFrom(root: THREE.Object3D, look: Look, reg: <T extends { dispose():
   // the engine light is code: a short cone and a core at the tail, scaled to the ship
   const u = look.length / 3.2;
   const jet = new THREE.Mesh(reg(new THREE.ConeGeometry(0.18 * u, 1.0 * u, 8).rotateX(Math.PI / 2).translate(0, 0, rear + 0.55 * u)), reg(new THREE.MeshBasicMaterial({ color: look.glow }))); jet.name = "jet"; g.add(jet);
-  const core = new THREE.Mesh(reg(new THREE.SphereGeometry(0.22 * u, 8, 6)), reg(new THREE.MeshBasicMaterial({ color: "#ffffff" }))); core.position.z = rear; g.add(core);
+  const core = new THREE.Mesh(reg(new THREE.SphereGeometry(0.12 * u, 16, 12)), reg(new THREE.MeshBasicMaterial({ color: look.glow }))); core.position.z = rear; g.add(core);
   g.userData.triangles = count; g.userData.size = size.toArray().map((v) => +v.toFixed(2));
   return g;
 }
@@ -220,7 +221,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
   const hero = shipFrom(assets.ships.hero, { hull: "#f4ead2", trim: "#4f8fff", cockpit: "#7fb4ff", glow: "#9cc8ff", length: 8 }, reg); scene.add(hero);
   const pursuers = [0, 1, 2].map((i) => { const s = shipFrom(assets.ships.pursuer, { hull: "#2a2420", trim: "#ffb347", cockpit: "#ffb347", glow: "#ffb347", length: 8 }, reg); s.scale.setScalar(1.5); s.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && (m as any).isMeshStandardMaterial) { m.emissive = new THREE.Color("#3a2616"); m.emissiveIntensity = 0.9; } }); scene.add(s); return s; });
   // metres behind the hero: 26 to 14 over the asteroid section, never closer than 14; spread wide so no wing overlaps the hero's hull
-const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [6, 15, 10.5], PY = [1.5, -2, 6];
+const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [5, 16, 10.5], PY = [1.5, -2, 7];
   const tracers = new THREE.InstancedMesh(reg(new THREE.BoxGeometry(0.12, 0.12, 5)), reg(new THREE.MeshBasicMaterial({ color: "#ffb347", fog: false })), 6); tracers.frustumCulled = false; scene.add(tracers);
 
   // ---- warp: streaks that stretch with speed, planet with a ring -------------------------------
@@ -264,11 +265,12 @@ const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [6, 15, 10.5], PY = [1.5, -2,
   // ---- post: bloom, vignette, grain; SMAA instead of a multisampled buffer (black-frame-on-nvidia)
   const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new BloomEffect({ luminanceThreshold: 0.78, luminanceSmoothing: 0.2, intensity: 1.1, mipmapBlur: true, radius: 0.7, resolutionScale: opts.small ? 0.5 : 0.75 });
+  const bloom = new BloomEffect({ luminanceThreshold: 0.9, luminanceSmoothing: 0.2, intensity: 1.1, mipmapBlur: true, radius: 0.7, resolutionScale: opts.small ? 0.5 : 0.75 });
   const grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY, premultiply: false }); grain.blendMode.opacity.value = 0.07;
   composer.addPass(new EffectPass(camera, bloom, new VignetteEffect({ offset: 0.32, darkness: 0.6 }), grain));
   if (!opts.small) composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM })));
-  let size = { w: 1280, h: 720 }, last: Record<string, unknown> = {};
+  let size = { w: 1280, h: 720 }, last: Record<string, unknown> = {}, shotName = "";
+  const SHOTS: [number, number, string][] = [[0, 3, "open"], [3, 6, "side"], [6, 9, "lookback"], [9, 12.6, "overhead"], [12.6, 14.5, "warp-in"], [14.5, 16.5, "planet-pass"], [16.5, 18, "warp-out"], [18, 21, "city-chase"], [21, 24, "street"], [24, 26, "side-city"], [26, 28, "close"], [28, 30, "wide"]];
   const hp = new THREE.Vector3(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), cp = new THREE.Vector3();
   const bump = (t: number, [a, b, c]: number[]) => sm(a, b, t) * (1 - sm(b, c, t));
 
@@ -278,15 +280,16 @@ const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [6, 15, 10.5], PY = [1.5, -2,
     const wgt = weights(tt), warp = sm(11.8, 13.4, lt) * (1 - sm(16.5, 17.8, lt));
     // hero and pursuers
     pathAt(tt, hp); const bank = clamp(-(pathX(tt + 0.06) - pathX(tt - 0.06)) / 0.12 * 0.07, -0.6, 0.6), pitch = clamp((pathY(tt + 0.06) - pathY(tt - 0.06)) / 0.12 * 0.05, -0.3, 0.3);
-    hero.position.copy(hp); hero.rotation.set(pitch, 0, bank);
+    hero.position.copy(hp); const yaw = -Math.atan2(pathX(tt + 0.06) - pathX(tt - 0.06), Math.max(1, zOf(tt - 0.06) - zOf(tt + 0.06))); hero.rotation.set(pitch, yaw, bank, "YXZ");
     (hero.getObjectByName("jet") as THREE.Mesh).scale.set(1, 1, 0.7 + 0.45 * warp + 0.1 * Math.sin(lt * 40));
     const pvis = lt < 12.85 || (lt >= 25.8 && lt < WRAP) || lt >= WRAP ? 1 : 0;
-    pursuers.forEach((s, i) => { const d = mix(PD0[i], PD1[i], sm(0, 12, lt)); pathAt(tOfZ(hp.z + d), s.position); s.position.x += PX[i] + 1.2 * Math.sin(lt * 1.7 + i); s.position.y += PY[i] + 0.6 * Math.sin(lt * 2.3 + i * 2);
+    pursuers.forEach((s, i) => { const d = mix(PD0[i], PD1[i], sm(0, 12, lt)); s.position.set(hp.x, hp.y, hp.z + d); s.position.x += PX[i] + 1.2 * Math.sin(lt * 1.7 + i); s.position.y += PY[i] + 0.6 * Math.sin(lt * 2.3 + i * 2);
       s.rotation.set(0, 0, -0.25 * Math.sin(lt * 1.7 + i)); s.visible = !!pvis; s.scale.setScalar(1.5); });
     for (let i = 0; i < 6; i++) { const ph = (lt * 1.3 + i / 6) % 1, src = pursuers[i % 3].position; dummy.position.set(mix(src.x, hp.x + (i % 2 ? 9 : 7), ph * 0.8), mix(src.y, hp.y + 2, ph * 0.8), mix(src.z - 3, hp.z + 10, ph * 0.8)); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(pvis ? 1 : 0.0001); dummy.updateMatrix(); tracers.setMatrixAt(i, dummy.matrix); }
     tracers.instanceMatrix.needsUpdate = true;
     // camera: one shot per 2 to 4 s (brief.md), hard cuts between them, a few eased moves
-    const sh = lt >= WRAP ? 0 : lt, ez = (x: number) => sm(0, 1, x), Pc = tmp, Lc = tmp2;
+    const sh = lt >= WRAP ? 0 : lt; shotName = SHOTS.find(([a, b]) => sh >= a && sh < b)?.[2] ?? "end";
+    const ez = (x: number) => sm(0, 1, x), Pc = tmp, Lc = tmp2;
     const rel = (v: THREE.Vector3, x: number, y: number, z: number) => v.set(hp.x + x, hp.y + y, hp.z + z);
     const OPEN = (P: THREE.Vector3, L: THREE.Vector3, s: number) => { const u = clamp(s / 3); rel(P, mix(4.5, 3.2, u), -1.0 + 0.4 * u, mix(-11, -9, u)); rel(L, 0, 0.4, 8); };
     if (sh < 3) OPEN(Pc, Lc, sh);
@@ -342,7 +345,7 @@ const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [6, 15, 10.5], PY = [1.5, -2,
     lower() { renderer.setPixelRatio(1); bloom.resolution.scale = 0.35; composer.setSize(size.w, size.h, false); },
     resize(w: number, h: number) { size = { w, h }; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false); composer.setSize(w, h, false); },
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, ...last }),
-    probe: (name: string) => (name === "models" ? { hero: hero.userData, pursuer: pursuers[0].userData } : name === "ship" ? last : name === "pursuers" ? pursuers.map((s) => s.position.toArray()) : undefined),
+    probe: (name: string) => (name === "actors" ? actors(camera, [["hero", "hero", hero, 3], ...pursuers.map((s, i): [string, "opponent", THREE.Object3D, number] => ["pursuer" + i, "opponent", s, 3])]) : name === "camera" ? cameraInfo(camera, shotName) : name === "models" ? { hero: hero.userData, pursuer: pursuers[0].userData } : name === "ship" ? last : name === "pursuers" ? pursuers.map((s) => s.position.toArray()) : undefined),
     dispose() { composer.dispose(); disposables.forEach((d) => d.dispose()); renderer.dispose(); },
   };
 }

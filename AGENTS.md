@@ -40,6 +40,7 @@ node tools/assets/strip.mjs in.glb out.glb --keep 'Walk$|Jump$'
 node tools/assets/inspect.mjs model.glb            # how it is coloured: materials, atlas swatches
 npm run anim -- models a.glb b.glb -q "which..."     # see candidate models
 npm run anim -- status <scene>                     # review running? verdict? changed since?
+tools/rounds.sh <scene> 4 [--resume]               # kit rounds with one investigator (--continue); stops when majors stop falling
 ```
 
 Output goes to `.anim/<scene>/out/`, which git ignores. A review clip worth keeping goes in

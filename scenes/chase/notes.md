@@ -1,8 +1,13 @@
-# Chase notes, round after the 12:09 REVISE
+# Chase notes, round after the 12:19 REVISE
 
-Chosen: 1 (blocker), 3 (hull colour, attempt), 12 (gpucheck). Left for later: 2, 4-11, 13-16.
+Chosen: motion 1 (no probes), motion 6 (flashes 9.2 s, 10.5 s), plume (composition 11, look 8), physics fails (pursuers touching, 38 g, bank). Left for later: composition 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13; look 1-7, 9, 10; motion 3, 4, 5.
 
 Changed (scenes/chase/entry.ts):
-- Finding 1: the 28-30 s wide shot camera was at 16 m, inside the 20-78 m towers. Now rel(0,105,45) looking at rel(0,40,-200): above the towers, horizon and sun in view. Shot .anim/chase/out/chase-640x360-28.13.png; anim look: sky gradient, pale-yellow striped sun, horizon, camera clear of towers.
-- Finding 3 (attempt): hero hull/trim split moved (trim only at |x|>0.9 of the wing span or z>0.8 of the tail, was 0.72 / 0.6). anim look on chase-640x360-2.5.png still says the main hull is grey-lavender with blue panels, cream only on one wing: NOT fixed. Cause not found; not lighting-confirmed.
-- Finding 12: gpucheck rerun after the edit: all frames ok, 0.0-0.1% differing pixels (t=28.13 luma sw 0.596 gpu 0.595).
+- Added probe("actors") and probe("camera") with 12 named shots (lib/probes.ts). `anim physics chase` now runs.
+- Pursuers: dropped the tOfZ lookup (it made them accelerate 37-40 g when the speed fell); they now share the hero's path with a z offset. Spread PX/PY so pursuer0/2 no longer touch (was 18.4 s). Radius 3. Result: max acceleration 10.1 g (the warp ramp), no TOUCH line.
+- Speed ramps lengthened (12.2-15.0 up, 15.8-18.4 down) so the hero's peak was 14.5 g, now 10.1 g.
+- Hero yaws into its turn (rotation order YXZ).
+- Engine core sphere: smaller (0.12u), glow colour not white; bloom threshold 0.78 to 0.9. `anim timing chase`: blank/washed-out 0.00 s (was 0.13 s, runs at 9.20 and 10.47 s): the flashes were bloom on the plume. Section 1 has 4 shots, 2 has 3, 3 has 6.
+- Not fixed: physics still says "banks against the turn" in ~40% of turning frames with either sign of bank (tried both), and "camera jerks" at 10.90, 12.40, 17.00 s. Cause not found.
+- Disputed: "hero teleports at 29.77 s" is the loop wrap, hidden by the flash at 29.6-29.9 s (FLASH, WRAP in entry.ts).
+- Shot .anim/chase/out/chase-640x360-2.5.png: anim look cannot tell the engine from a hull part and says a rock sits at the hero's upper right (finding 13 still open).
