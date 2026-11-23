@@ -21,7 +21,7 @@ export function gunTips(ship: THREE.Object3D, lo: number, hi: number) {
 
 export interface RockCollider { p: THREE.Vector3; s: number }
 export function createChaseWeapons(scene: THREE.Scene, hero: THREE.Object3D, pursuerModel: THREE.Object3D, rocks: RockCollider[], rocksUntil: number) {
-  const w = createWeapons(scene, { color: "#ffb347", speed: 240, life: 1.3, length: 7, width: 0.12, impact: 0.4 });
+  const w = createWeapons(scene, { color: "#ffb347", speed: 240, life: 1.3, length: 7, width: 0.12, impact: 1e-4 }); // no lib flash (a hard-edged sphere): explosions.ts bursts every hit (Dawid 11)
   const guns = gunTips(pursuerModel, 0.3, 0.55);
   for (let i = 0; i < 3; i++) w.shooter("pursuer" + i, (t) => pursuerMatrix(i, t), guns);
   // colliders: the ships as spheres on their lines, the rocks where they stand (only while the field exists)

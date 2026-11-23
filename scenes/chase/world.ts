@@ -99,7 +99,7 @@ const CEL_F = /* glsl */ `
 uniform vec3 keyDir, keyCol, rimDir, rimCol, rimTint, shade, fogCol, base, axis;
 uniform float rimI, rimMix, fogDens, fogOn, haze, rS, rIn, rOut, emit, hull, glowI;
 uniform vec3 glowCol, decal, porthole; uniform vec2 span;
-uniform sampler2D cmap;
+uniform sampler2D cmap; uniform vec4 blastP[2]; uniform vec3 blastC[2];
 varying vec3 vN; varying vec3 vW; varying vec3 vCol; varying vec3 vObj; varying vec3 vON; varying vec2 vUv; varying float vSeed; varying float vGlow;
 float vn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float n = dot(i, vec3(1.0, 57.0, 113.0));
   return mix(mix(mix(fract(sin(n) * 43758.5), fract(sin(n + 1.0) * 43758.5), f.x), mix(fract(sin(n + 57.0) * 43758.5), fract(sin(n + 58.0) * 43758.5), f.x), f.y),
@@ -162,6 +162,9 @@ void main() {
   float fr = 1.0 - max(dot(N, V), 0.0), rim = st(fr, 0.7) * clamp(dot(N, rimDir) * 0.7 + 0.5, 0.0, 1.0);
   c = mix(c, mix(rimCol, rimTint, rimMix) * 1.3, clamp(rim * rimI * 0.5, 0.0, 0.85)); // a hard edge of the rim colour, not a wash: added to cream, blue made lavender
   c += alb * emit;
+  // Dawid 11: a blast lights what is near it, on the faces turned to it
+  for (int i = 0; i < 2; i++) { vec3 L = blastP[i].xyz - vW; float dl = length(L), fall = clamp(1.0 - dl / blastP[i].w, 0.0, 1.0);
+    c += alb * blastC[i] * fall * (0.4 + 0.6 * fall) * (0.25 + 0.75 * max(dot(N, L / max(dl, 1e-3)), 0.0)); }
   c = mix(c, porthole, lamp);
   // Dawid 2: the inside of each nozzle burns, hottest on its floor (the faces that look back)
   c = mix(c, glowCol * glowI * (0.75 + 0.5 * clamp(vON.z, 0.0, 1.0)), vGlow);
@@ -219,6 +222,8 @@ function materials(reg: Reg) {
     rimDir: { value: new THREE.Vector3(40, 10, -30).normalize() }, rimCol: { value: new THREE.Color() }, rimI: { value: 1 },
     shade: { value: new THREE.Color() }, fogCol: { value: new THREE.Color() }, fogDens: { value: 0.004 },
     ink: { value: new THREE.Color("#160d08") }, // set per section: a dark line is lost against black space, so space inks in deep blue
+    // Dawid 11: light from the two brightest blasts (explosions.ts): xyz the blast, w its reach; colour times strength
+    blastP: { value: [new THREE.Vector4(0, -1e6, 0, 1), new THREE.Vector4(0, -1e6, 0, 1)] }, blastC: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
   };
   const res = { value: new THREE.Vector2(1280, 720) };
   function cel(o: { map?: THREE.Texture | null; color?: THREE.ColorRepresentation; kind?: "window" | "planet"; fog?: boolean; haze?: THREE.IUniform; rimTint?: string; emit?: number; hull?: Hull; smooth?: number }) {
@@ -401,7 +406,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
   const ar = rng(5);
   const rockGeo = assets.rocks.map((r) => reg(rockGeometry(r))), NR = rockGeo.length;
   const rockMat = M.cel({ smooth: 1 }), rockInk = M.ink(2.0);
-  type Rock = { p: THREE.Vector3; s: number; ax: THREE.Vector3; w: number; ph: number; shape: number };
+  type Rock = { p: THREE.Vector3; s: number; ax: THREE.Vector3; w: number; ph: number; shape: number; gone?: number }; // gone: when a blast shattered it (explosions.ts)
   const rocks: Rock[] = [];
   const zA0 = 25, zA1 = zOf(13.3) - 60;
   for (const [tt, sgn] of NEAR_MISSES) { rocks.push({ p: nearMissAt(tt, sgn), s: 2.4, ax: new THREE.Vector3(0.3, 1, 0.2).normalize(), w: 0.5, ph: 1, shape: 1 }); }
@@ -424,7 +429,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
   /** warp: 0..1; the rocks stretch along the flight into streaks as the warp builds (brief: shown, not hidden) */
   function placeRocks(t: number, warp = 0) {
     const idx = rockGeo.map(() => 0); const thin = 1 / (1 + 4 * warp); stretch.makeScale(thin, thin, 1 + 60 * warp * warp); // long and thin: streaks, not shards
-    for (const r of rocks) { q.setFromAxisAngle(r.ax, r.ph + r.w * t); dummy.position.set(0, 0, 0); dummy.quaternion.copy(q); dummy.scale.setScalar(r.s); dummy.updateMatrix(); dummy.matrix.premultiply(stretch).setPosition(r.p); rockMesh[r.shape].setMatrixAt(idx[r.shape]++, dummy.matrix); }
+    for (const r of rocks) { q.setFromAxisAngle(r.ax, r.ph + r.w * t); dummy.position.set(0, 0, 0); dummy.quaternion.copy(q); dummy.scale.setScalar(r.gone !== undefined && t >= r.gone ? 1e-4 : r.s); dummy.updateMatrix(); dummy.matrix.premultiply(stretch).setPosition(r.p); rockMesh[r.shape].setMatrixAt(idx[r.shape]++, dummy.matrix); }
     rockMesh.forEach((m) => (m.instanceMatrix.needsUpdate = true));
   }
 
@@ -548,7 +553,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
   /** the n rocks nearest to p (surface to p) as probe actors, at the pose the last look() gave them; none when the asteroids are hidden */
   function nearestRocks(p: THREE.Vector3, n = 3): [string, "prop", THREE.Object3D, number][] {
     if (!asteroidGroup.visible) return [];
-    return rocks.map((r, i) => ({ r, i, d: r.p.distanceTo(p) - r.s })).sort((x, y) => x.d - y.d).slice(0, n).map(({ r, i }, k) => {
+    return rocks.map((r, i) => ({ r, i, d: r.gone !== undefined && lastLt >= r.gone ? 1e9 : r.p.distanceTo(p) - r.s })).sort((x, y) => x.d - y.d).slice(0, n).map(({ r, i }, k) => {
       const o = rockProxy[k]; o.geometry = rockGeo[r.shape]; o.position.copy(r.p); o.quaternion.setFromAxisAngle(r.ax, r.ph + r.w * lastLt); o.scale.setScalar(r.s);
       return ["rock" + i, "prop", o, r.s];
     });
@@ -557,6 +562,8 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
     scene, hero, pursuers, pursuerModel: pursuerBase, tracers, look, nearestRocks, rockCount: rocks.length,
     /** the rocks as spheres, for the weapons' colliders; the field exists while world time < rocksUntil */
     rocks: rocks.map((r) => ({ p: r.p, s: r.s })), rocksUntil: 12.85,
+    /** the cel shader's blast lights, and shattering a rock from time t (explosions.ts) */
+    blast: { blastP: U.blastP, blastC: U.blastC }, shatter: (k: number, t: number) => { rocks[k].gone = t; },
     /** draw the frame the last look() set up */
     draw() { renderer.info.reset(); composer.render(); },
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
