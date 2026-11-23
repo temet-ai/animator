@@ -42,6 +42,7 @@ const HELP = `anim <command> [scene] [options]
                                 the brief and lessons; prints PASS or REVISE with findings; exit 1 on REVISE
                                 --model opus  --extra img.png,img2.png
   models <glb...>               one labelled image of the models side by side, each turned three-quarters, with a 1 m grid
+                                (-t turns them: 0.37 looks at a +z-nosed model from behind, at its nozzles)
                                 (add -q "which fits ..." to have a model look at it and answer)
   dawid <scene>                 Dawid's items (scenes/<scene>/dawid.md): which the latest review shows fixed. rec refuses until all are
   status <scene>                is a review running, its verdict, and whether the scene changed since
@@ -596,7 +597,7 @@ const commands = {
     const page = await browser.newPage({ viewport: { width: w, height: h } });
     page.on("pageerror", (e) => console.error("pageerror:", e.message));
     for (let i = 0; i < abs.length; i++) {
-      await page.goto(`${srv.url}index.html?w=${w}&h=${h}&t=0&file=${encodeURIComponent(path.basename(abs[i]))}${o.top ? "&top" : ""}`);
+      await page.goto(`${srv.url}index.html?w=${w}&h=${h}&t=${o.t ?? 0}&file=${encodeURIComponent(path.basename(abs[i]))}${o.top ? "&top" : ""}`);
       await page.waitForFunction(() => window.__ready, null, { timeout: 60000 });
       const sz = (await page.evaluate(() => __anim.stats())).size;
       const raw = path.join(dir, `raw-${i}.png`); await page.screenshot({ path: raw });
