@@ -26,7 +26,7 @@ const col = (h: string) => new THREE.Color(h);
 // ---- palette: blue against amber/cream and light against dark, never red against green --------
 const PAL = {
   A: { top: col("#0d0a08"), mid: col("#1c1410"), bot: col("#241a12"), fog: col("#2a1c12"), dens: 0.0042, key: col("#ffc27a"), keyI: 2.4, rim: col("#5b9bff"), rimI: 1.3, hs: col("#ffb070"), hg: col("#2a1a10") },
-  B: { top: col("#000000"), mid: col("#2f6bd8"), bot: col("#a9c8ff"), fog: col("#2f6bd8"), dens: 0.0016, key: col("#ffffff"), keyI: 2.0, rim: col("#ffb347"), rimI: 1.6, hs: col("#9cc4ff"), hg: col("#1d2f55") },
+  B: { top: col("#000000"), mid: col("#7fa8f0"), bot: col("#a9c8ff"), fog: col("#7fa8f0"), dens: 0.0016, key: col("#ffffff"), keyI: 2.0, rim: col("#ffb347"), rimI: 1.6, hs: col("#9cc4ff"), hg: col("#1d2f55") },
   C: { top: col("#2b1a1c"), mid: col("#e0781f"), bot: col("#ffd98a"), fog: col("#e89a46"), dens: 0.0058, key: col("#ffb35a"), keyI: 2.2, rim: col("#4f8fff"), rimI: 1.5, hs: col("#ffcf90"), hg: col("#3a2214") },
 };
 function weights(t: number) {
@@ -126,7 +126,7 @@ function shipFrom(root: THREE.Object3D, look: Look, reg: <T extends { dispose():
   if (lit.p.length) g.add(new THREE.Mesh(geo(lit), reg(new THREE.MeshBasicMaterial({ vertexColors: true }))));
   // the engine light is code: a short cone and a core at the tail, scaled to the ship
   const u = look.length / 3.2;
-  const jet = new THREE.Mesh(reg(new THREE.ConeGeometry(0.26 * u, 1.3 * u, 8).rotateX(Math.PI / 2).translate(0, 0, rear + 0.55 * u)), reg(new THREE.MeshBasicMaterial({ color: look.glow }))); jet.name = "jet"; g.add(jet);
+  const jet = new THREE.Mesh(reg(new THREE.ConeGeometry(0.18 * u, 1.0 * u, 8).rotateX(Math.PI / 2).translate(0, 0, rear + 0.55 * u)), reg(new THREE.MeshBasicMaterial({ color: look.glow }))); jet.name = "jet"; g.add(jet);
   const core = new THREE.Mesh(reg(new THREE.SphereGeometry(0.22 * u, 8, 6)), reg(new THREE.MeshBasicMaterial({ color: "#ffffff" }))); core.position.z = rear; g.add(core);
   g.userData.triangles = count; g.userData.size = size.toArray().map((v) => +v.toFixed(2));
   return g;
@@ -220,7 +220,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
   const hero = shipFrom(assets.ships.hero, { hull: "#f4ead2", trim: "#4f8fff", cockpit: "#7fb4ff", glow: "#9cc8ff", length: 8 }, reg); scene.add(hero);
   const pursuers = [0, 1, 2].map((i) => { const s = shipFrom(assets.ships.pursuer, { hull: "#2a2420", trim: "#ffb347", cockpit: "#ffb347", glow: "#ffb347", length: 8 }, reg); s.scale.setScalar(1.5); s.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && (m as any).isMeshStandardMaterial) { m.emissive = new THREE.Color("#3a2616"); m.emissiveIntensity = 0.9; } }); scene.add(s); return s; });
   // metres behind the hero: 26 to 14 over the asteroid section, never closer than 14; spread wide so no wing overlaps the hero's hull
-const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [-8, 8.5, 0.5], PY = [1, -1, 4.5];
+const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [-12, 12, 0.5], PY = [1.5, -1.5, 7];
   const tracers = new THREE.InstancedMesh(reg(new THREE.BoxGeometry(0.12, 0.12, 5)), reg(new THREE.MeshBasicMaterial({ color: "#ffb347", fog: false })), 6); tracers.frustumCulled = false; scene.add(tracers);
 
   // ---- warp: streaks that stretch with speed, planet with a ring -------------------------------
@@ -279,7 +279,7 @@ const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [-8, 8.5, 0.5], PY = [1, -1, 
     // hero and pursuers
     pathAt(tt, hp); const bank = clamp(-(pathX(tt + 0.06) - pathX(tt - 0.06)) / 0.12 * 0.07, -0.6, 0.6), pitch = clamp((pathY(tt + 0.06) - pathY(tt - 0.06)) / 0.12 * 0.05, -0.3, 0.3);
     hero.position.copy(hp); hero.rotation.set(pitch, 0, bank);
-    (hero.getObjectByName("jet") as THREE.Mesh).scale.set(1, 1, 0.8 + 0.9 * warp + 0.15 * Math.sin(lt * 40));
+    (hero.getObjectByName("jet") as THREE.Mesh).scale.set(1, 1, 0.7 + 0.45 * warp + 0.1 * Math.sin(lt * 40));
     const pvis = lt < 12.85 || (lt >= 25.8 && lt < 29.6) || lt >= WRAP ? 1 : 0;
     pursuers.forEach((s, i) => { const d = mix(PD0[i], PD1[i], sm(0, 12, lt)); pathAt(tOfZ(hp.z + d), s.position); s.position.x += PX[i] + 1.2 * Math.sin(lt * 1.7 + i); s.position.y += PY[i] + 0.6 * Math.sin(lt * 2.3 + i * 2);
       s.rotation.set(0, 0, -0.25 * Math.sin(lt * 1.7 + i)); s.visible = !!pvis; s.scale.setScalar(1.5); });
