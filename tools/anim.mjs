@@ -190,7 +190,8 @@ async function physicsReport(scene) {
       const a = sub(vel[i], vel[i - 1]).map((d) => d / dt), fwd = v0.map((c) => c / sp);
       const side = cross([0, 1, 0], fwd), lat = dot(a, side); if (Math.abs(lat) < 3) continue;
       const up = rotate(tr[i + 1].a.quat, [0, 1, 0]), roll = dot(up, side);
-      turns++; if (Math.sign(roll) === Math.sign(lat) && Math.abs(roll) > 0.05) against++;
+      // side is the craft's left; turning left (lat > 0) the top must tip left (roll > 0): a coordinated turn tips the top toward the centre
+      turns++; if (Math.sign(roll) !== Math.sign(lat) && Math.abs(roll) > 0.05) against++;
     }
     // heading: does the craft point where it flies? Compare its forward axis with its velocity.
     // The probe may say which local axis is the nose (forward: [0,0,1]); otherwise each local axis is tried.

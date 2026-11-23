@@ -12,7 +12,7 @@ const scene: SceneModule = {
   create(canvas) {
     const r = new THREE.WebGLRenderer({ canvas }), s = new THREE.Scene(); s.background = new THREE.Color("#30241c");
     s.add(new THREE.HemisphereLight("#fff", "#443", 2));
-    const craft = new THREE.Mesh(new THREE.ConeGeometry(0.6, 2.4, 8).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#f2e6cc" })); s.add(craft);
+    const craft = new THREE.Mesh(new THREE.ConeGeometry(0.6, 2.4, 8).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#f2e6cc" })); craft.userData.nose = [0, 0, 1]; s.add(craft);
     const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(2), new THREE.MeshStandardMaterial({ color: "#5a4a3a" })); s.add(rock);
     const cam = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 500);
     const flash = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshBasicMaterial({ color: "#fff", transparent: true }));
@@ -23,7 +23,7 @@ const scene: SceneModule = {
         const p = pos(t), ahead = pos(t + 0.05);
         if (bad && t > 3) p.x += 15, ahead.x += 15;                 // teleport at 3 s
         craft.position.copy(p); craft.lookAt(ahead);
-        craft.rotateZ((bad ? 1 : -1) * 0.5);                         // bank: into the circle's turn when good
+        craft.rotateZ((bad ? -1 : 1) * 0.5);                         // bank: top tipped toward the circle's centre when good
         rock.position.copy(bad && t > 4.8 && t < 5.4 ? p : new THREE.Vector3(0, 0, 0));
         const k = bad ? 0 : Math.floor(t / 2.5); shot = "s" + k;
         const off = [new THREE.Vector3(0, 3, -9), new THREE.Vector3(8, 2, 0), new THREE.Vector3(0, 12, 0.1), new THREE.Vector3(-6, 1, 6)][k % 4];
