@@ -23,9 +23,9 @@ const hdr = (h: string, k: number) => new THREE.Color(h).multiplyScalar(k); // o
 // ---- palette: blue against amber/cream and light against dark, never red against green --------
 // sh is the cel shadow tone (a multiplier): warm, so the cream hull goes tan in shadow, never lavender
 const PAL = {
-  A: { top: col("#040405"), mid: col("#08090b"), bot: col("#0e0e11"), fog: col("#0b0b0e"), dens: 0.0042, key: col("#ffc27a"), keyI: 1, rim: col("#5b9bff"), rimI: 1.35, sh: col("#a8988a") },
-  B: { top: col("#000000"), mid: col("#7fa8f0"), bot: col("#a9c8ff"), fog: col("#7fa8f0"), dens: 0.0016, key: col("#ffffff"), keyI: 1, rim: col("#ffb347"), rimI: 1.2, sh: col("#b4b0b4") },
-  C: { top: col("#2b1a1c"), mid: col("#e0781f"), bot: col("#ffd98a"), fog: col("#e89a46"), dens: 0.0058, key: col("#ffb35a"), keyI: 1, rim: col("#4f8fff"), rimI: 1.4, sh: col("#b08a78") },
+  A: { top: col("#040405"), mid: col("#08090b"), bot: col("#0e0e11"), fog: col("#0b0b0e"), dens: 0.0042, key: col("#ffc27a"), keyI: 1, rim: col("#5b9bff"), rimI: 1.35, sh: col("#a8988a"), ink: col("#3a5590") },
+  B: { top: col("#000000"), mid: col("#7fa8f0"), bot: col("#a9c8ff"), fog: col("#7fa8f0"), dens: 0.0016, key: col("#ffffff"), keyI: 1, rim: col("#ffb347"), rimI: 1.2, sh: col("#b4b0b4"), ink: col("#160d08") },
+  C: { top: col("#2b1a1c"), mid: col("#e0781f"), bot: col("#ffd98a"), fog: col("#e89a46"), dens: 0.0058, key: col("#ffb35a"), keyI: 1, rim: col("#4f8fff"), rimI: 1.4, sh: col("#b08a78"), ink: col("#160d08") },
 };
 export function weights(t: number) {
   const b = sm(12.6, 13.6, t) * (1 - sm(17.4, 18.4, t));
@@ -80,9 +80,10 @@ function rockGeometry(root: THREE.Object3D) {
 
 // ---- the cel shader ------------------------------------------------------------------------------
 const CEL_V = /* glsl */ `
-varying vec3 vN; varying vec3 vW; varying vec3 vCol; varying vec3 vObj; varying vec2 vUv; varying float vSeed;
+attribute float glow; attribute vec3 sn; uniform float smoothN;
+varying vec3 vN; varying vec3 vW; varying vec3 vCol; varying vec3 vObj; varying vec3 vON; varying vec2 vUv; varying float vSeed; varying float vGlow;
 void main() {
-  vec4 p = vec4(position, 1.0); vec3 n = normal; vCol = vec3(1.0); vSeed = 0.0;
+  vec4 p = vec4(position, 1.0); vec3 n = normalize(mix(normal, sn, smoothN)); vCol = vec3(1.0); vSeed = 0.0; vON = normal; vGlow = glow; // smoothN: the bands sweep across a hull, not facet by facet
 #ifdef USE_INSTANCING
   p = instanceMatrix * p; n = mat3(instanceMatrix) * n;
   vSeed = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
@@ -95,9 +96,15 @@ void main() {
 }`;
 const CEL_F = /* glsl */ `
 uniform vec3 keyDir, keyCol, rimDir, rimCol, rimTint, shade, fogCol, base, axis;
-uniform float rimI, rimMix, fogDens, fogOn, haze, rS, rIn, rOut, emit;
+uniform float rimI, rimMix, fogDens, fogOn, haze, rS, rIn, rOut, emit, hull, glowI;
+uniform vec3 glowCol, decal, porthole; uniform vec2 span;
 uniform sampler2D cmap;
-varying vec3 vN; varying vec3 vW; varying vec3 vCol; varying vec3 vObj; varying vec2 vUv; varying float vSeed;
+varying vec3 vN; varying vec3 vW; varying vec3 vCol; varying vec3 vObj; varying vec3 vON; varying vec2 vUv; varying float vSeed; varying float vGlow;
+float vn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float n = dot(i, vec3(1.0, 57.0, 113.0));
+  return mix(mix(mix(fract(sin(n) * 43758.5), fract(sin(n + 1.0) * 43758.5), f.x), mix(fract(sin(n + 57.0) * 43758.5), fract(sin(n + 58.0) * 43758.5), f.x), f.y),
+             mix(mix(fract(sin(n + 113.0) * 43758.5), fract(sin(n + 114.0) * 43758.5), f.x), mix(fract(sin(n + 170.0) * 43758.5), fract(sin(n + 171.0) * 43758.5), f.x), f.y), f.z); }
+/** distance (in the face's own units) to the nearest panel seam on a staggered grid, anti-aliased to a 0..1 line */
+float seam(vec2 p, vec2 cell, float w) { p /= cell; p.x += floor(p.y) * 0.5; vec2 e = (0.5 - abs(fract(p) - 0.5)) * cell; float d = min(e.x, e.y); float aa = max(fwidth(d), 1e-4); return 1.0 - smoothstep(w - aa, w + aa, d); }
 float st(float x, float e) { float w = max(fwidth(x), 1e-3); return smoothstep(e - w, e + w, x); }
 float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 s2l(vec3 c) { return pow(c, vec3(2.2)); }
@@ -117,6 +124,36 @@ void main() {
     alb = mix(s2l(vec3(1.0, 0.92, 0.76)), s2l(vec3(0.91, 0.66, 0.36)), step(0.55, bb)) * (abs(q - 0.64) < 0.035 ? 0.35 : 1.0);
   }
 #endif
+  float lamp = 0.0; // self-lit hull parts: portholes
+#ifdef HULL
+  {
+    // Dawid 4: panel seams, wear, decals and lit portholes, all in the ship's own space (8 units nose to tail)
+    vec3 an = abs(vON); vec2 q = an.y > max(an.x, an.z) ? vObj.xz : an.x > an.z ? vObj.zy : vObj.xy;
+    float pl = max(seam(q, vec2(0.9, 0.55), 0.022), 0.6 * seam(q + vec2(0.23, 0.11), vec2(2.7, 1.65), 0.035));
+    float wear = vn(vObj * 3.1) * 0.6 + vn(vObj * 9.0) * 0.4;
+    alb *= mix(0.84, 1.05, wear); // grime and polish
+    alb = mix(alb, alb * 1.18 + 0.03, step(0.86, vn(vObj * 14.0)) * 0.6); // scuffed bare metal
+    float wx = abs(vObj.x);
+    if (hull < 1.5) {
+      // hero: two blue stripes along each wing's top and a nose chevron
+      float top = step(0.55, vON.y);
+      float st1 = step(abs(wx - 2.35), 0.16) + step(abs(wx - 2.8), 0.07);
+      float chev = step(abs(vObj.z - span.x - 0.3 * (span.y - span.x) + wx * 0.45), 0.09) * step(wx, 0.9);
+      alb = mix(alb, decal, clamp(st1 + chev, 0.0, 1.0) * top);
+    } else {
+      // pursuers: amber hazard chevrons on the wings, and a band round the nose
+      float wing = step(1.5, wx) * step(wx, 3.6) * step(0.5, an.y);
+      float hz = step(0.5, fract((vObj.z * 1.4 + wx * 1.4)));
+      alb = mix(alb, decal, wing * hz * step(abs(vObj.z - mix(span.x, span.y, 0.55)), 0.18 * (span.y - span.x)));
+    }
+    // a row of lit portholes on the fuselage sides
+    float side = step(0.7, an.x) * step(wx, 1.25);
+    vec2 pc = vec2(vObj.z / 0.42, (vObj.y - 0.18) / 0.3); vec2 pf = abs(fract(pc) - 0.5);
+    float hole = step(max(pf.x, pf.y * 1.4), 0.26) * step(abs(pc.y - 0.5), 0.5) * step(mix(span.x, span.y, 0.18), vObj.z) * step(vObj.z, mix(span.x, span.y, 0.6));
+    lamp = side * hole;
+    alb *= 1.0 - 0.55 * pl;
+  }
+#endif
   vec3 N = normalize(vN); N = gl_FrontFacing ? N : -N;
   vec3 V = normalize(cameraPosition - vW);
   float d = dot(N, keyDir), l = st(d, 0.0) * 0.72 + st(d, 0.55) * 0.28;
@@ -124,10 +161,23 @@ void main() {
   float fr = 1.0 - max(dot(N, V), 0.0), rim = st(fr, 0.7) * clamp(dot(N, rimDir) * 0.7 + 0.5, 0.0, 1.0);
   c = mix(c, mix(rimCol, rimTint, rimMix) * 1.3, clamp(rim * rimI * 0.5, 0.0, 0.85)); // a hard edge of the rim colour, not a wash: added to cream, blue made lavender
   c += alb * emit;
+  c = mix(c, porthole, lamp);
+  // Dawid 2: the inside of each nozzle burns, hottest on its floor (the faces that look back)
+  c = mix(c, glowCol * glowI * (0.75 + 0.5 * clamp(vON.z, 0.0, 1.0)), vGlow);
 #ifdef WINDOW
-  vec2 cell = floor(vec2((vObj.x + vObj.z) * 4.0, vW.y / 3.3)); // a floor of one building, a quarter of its width: whole runs of panes, not speckle
-  float lit = step(0.87, h21(cell + vSeed * 97.0));
-  c = mix(c, s2l(vec3(1.0, 0.8, 0.5)) * 2.4, lit);
+  {
+    // lit panes in the model's own space, on the face's own axis (x+z skewed them into parallelograms): the Kenney
+    // glass is one panel per floor band, 0.59 x 0.27 of the footprint, so a pane is a sixth of its width and half its
+    // height, with a dark frame round it. Panes under a few pixels fade to their average, or they speckle.
+    vec3 wn = abs(vON); vec2 gq = vec2((wn.x > wn.z ? vObj.z : vObj.x) / 0.098, vObj.y / 0.135); vec2 cell = floor(gq), f = fract(gq);
+    float fw = max(max(fwidth(gq.x), fwidth(gq.y)), 1e-4), aw = fw * 0.7;
+    float pane = smoothstep(0.12 - aw, 0.12 + aw, f.x) * (1.0 - smoothstep(0.88 - aw, 0.88 + aw, f.x)) * smoothstep(0.14 - aw, 0.14 + aw, f.y) * (1.0 - smoothstep(0.86 - aw, 0.86 + aw, f.y));
+    float sd = floor(vSeed * 251.0 + 0.5); // whole: the interpolated seed wobbles in its last bits, and the sine hash turned that into speckle
+    float lit = step(0.83, h21(cell + vec2(sd * 7.0, sd * 3.0) + (wn.x > wn.z ? 31.0 : 0.0))) * pane;
+    float far = smoothstep(0.07, 0.22, fw); // a pane under ~12 px starts to fade, under ~5 px it is gone
+    lit = mix(lit, 0.09, far); pane = mix(pane, 0.75, far);
+    c = mix(c * mix(0.7, 1.0, pane), s2l(vec3(1.0, 0.8, 0.5)) * 1.1, lit); // at most 1.1: brighter, and the grain on top read as glitter
+  }
 #endif
   float dist = length(cameraPosition - vW), f = fogOn * (1.0 - exp(-pow(fogDens * dist, 2.0)));
   c = mix(c, fogCol, f); c = mix(c, fogCol, haze);
@@ -158,6 +208,8 @@ void main() {
 }`;
 
 type Shared = { [k: string]: THREE.IUniform };
+/** a ship's hull look: 1 hero, 2 pursuer; decal and porthole colours; the nose-to-tail z span; the nozzle glow */
+type Hull = { kind: number; decal: string; porthole: string; span: [number, number]; glow: string; glowI: number };
 type Reg = <T extends { dispose(): void }>(o: T) => T;
 /** cel and ink materials sharing the section's light uniforms */
 function materials(reg: Reg) {
@@ -165,51 +217,104 @@ function materials(reg: Reg) {
     keyDir: { value: new THREE.Vector3(-30, 40, 20).normalize() }, keyCol: { value: new THREE.Color() },
     rimDir: { value: new THREE.Vector3(40, 10, -30).normalize() }, rimCol: { value: new THREE.Color() }, rimI: { value: 1 },
     shade: { value: new THREE.Color() }, fogCol: { value: new THREE.Color() }, fogDens: { value: 0.004 },
+    ink: { value: new THREE.Color("#160d08") }, // set per section: a dark line is lost against black space, so space inks in deep blue
   };
   const res = { value: new THREE.Vector2(1280, 720) };
-  function cel(o: { map?: THREE.Texture | null; color?: THREE.ColorRepresentation; kind?: "window" | "planet"; fog?: boolean; haze?: THREE.IUniform; rimTint?: string; emit?: number }) {
-    const defines: Record<string, string> = {}; if (o.map) defines.USE_CMAP = ""; if (o.kind === "window") defines.WINDOW = ""; if (o.kind === "planet") defines.PLANET = "";
+  function cel(o: { map?: THREE.Texture | null; color?: THREE.ColorRepresentation; kind?: "window" | "planet"; fog?: boolean; haze?: THREE.IUniform; rimTint?: string; emit?: number; hull?: Hull; smooth?: number }) {
+    const defines: Record<string, string> = {}; if (o.map) defines.USE_CMAP = ""; if (o.kind === "window") defines.WINDOW = ""; if (o.kind === "planet") defines.PLANET = ""; if (o.hull) defines.HULL = "";
+    const h = o.hull;
     return reg(new THREE.ShaderMaterial({
       defines, side: THREE.DoubleSide, vertexShader: CEL_V, fragmentShader: CEL_F,
       uniforms: { ...U, base: { value: new THREE.Color(o.color ?? "#ffffff") }, cmap: { value: o.map ?? null }, fogOn: { value: o.fog === false ? 0 : 1 }, haze: o.haze ?? { value: 0 },
         rimTint: { value: new THREE.Color(o.rimTint ?? "#ffffff") }, rimMix: { value: o.rimTint ? 1 : 0 }, emit: { value: o.emit ?? 0 },
-        rS: { value: 1 }, rIn: { value: 1 }, rOut: { value: 2 }, axis: { value: new THREE.Vector3(0, 1, 0) } },
+        rS: { value: 1 }, rIn: { value: 1 }, rOut: { value: 2 }, axis: { value: new THREE.Vector3(0, 1, 0) },
+        smoothN: { value: o.smooth ?? 0 }, hull: { value: h?.kind ?? 0 }, decal: { value: col(h?.decal ?? "#ffffff") }, porthole: { value: hdr(h?.porthole ?? "#ffffff", 1.5) }, span: { value: new THREE.Vector2(...(h?.span ?? [0, 1])) },
+        glowCol: { value: col(h?.glow ?? "#ffffff") }, glowI: { value: h?.glowI ?? 0 } },
     }));
   }
   function ink(width: number, o: { near?: number; fog?: boolean; haze?: THREE.IUniform; color?: string } = {}) {
     return reg(new THREE.ShaderMaterial({
       side: THREE.BackSide, vertexShader: INK_V, fragmentShader: INK_F,
-      uniforms: { fogCol: U.fogCol, fogDens: U.fogDens, res, width: { value: width }, near: { value: o.near ?? 60 }, ink: { value: new THREE.Color(o.color ?? "#160d08") }, fogOn: { value: o.fog === false ? 0 : 1 }, haze: o.haze ?? { value: 0 } },
+      uniforms: { fogCol: U.fogCol, fogDens: U.fogDens, res, width: { value: width }, near: { value: o.near ?? 60 }, ink: o.color ? { value: new THREE.Color(o.color) } : U.ink, fogOn: { value: o.fog === false ? 0 : 1 }, haze: o.haze ?? { value: 0 } },
     }));
   }
   return { U, res, cel, ink };
 }
 type Mats = ReturnType<typeof materials>;
 
+/** where a ship's engines are and how they burn: the nozzle swatch (its colour after the repaint), how far from
+ *  the tail (a share of the length) a nozzle may sit, which nozzles get a plume, and the colours */
+type Engine = { nozzle: string; rear: number; plume: "all" | "outer"; core: string; jet: string; glow: string; glowI: number };
+const pixels = new WeakMap<object, ImageData>();
+function atlasPixels(map: THREE.Texture) {
+  const img = map.image as CanvasImageSource & { width: number; height: number }; let d = pixels.get(img);
+  if (!d) { const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; const x = c.getContext("2d")!; x.drawImage(img, 0, 0); d = x.getImageData(0, 0, c.width, c.height); pixels.set(img, d); }
+  return d;
+}
 /** a ship from a library model: repainted with recolorAtlas, nose to -z by orient(), length `length` across its
- *  largest side, cel shaded with an ink outline, and a code engine light at the tail that glows */
-function shipFrom(src: THREE.Object3D, file: string, paint: Record<string, string>, length: number, glow: { core: string; jet: string }, M: Mats, reg: Reg, rimTint?: string) {
+ *  largest side, cel shaded with panel seams, wear and decals, an ink outline, and its engines in its own nozzles:
+ *  the triangles of the nozzle swatch near the tail glow from inside, and each opening (triangles joined at
+ *  their corners) gets a plume shaped like it, pointing back (Dawid 2) */
+function shipFrom(src: THREE.Object3D, file: string, paint: Record<string, string>, length: number, eng: Engine, look: { kind: number; decal: string; porthole: string }, M: Mats, reg: Reg, rimTint?: string) {
   const root = src.clone(true); recolorAtlas(root, paint);
   const o = orient(root, (SPACE_ORIENT as Record<string, Orient>)[file], file);
   const ps = parts(o, true);
   const box = new THREE.Box3(); ps.forEach((p) => { p.g.computeBoundingBox(); box.union(p.g.boundingBox!); });
   const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()), k = length / Math.max(size.x, size.z);
   const T = new THREE.Matrix4().makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
-  const g = new THREE.Group(); let tris = 0, rear = 0;
+  const z0 = (box.min.z - c.z) * k, z1 = (box.max.z - c.z) * k; // nose, tail
+  const hex = parseInt(eng.nozzle.slice(1), 16), nc = [hex >> 16, (hex >> 8) & 255, hex & 255];
+  const hull: Hull = { ...look, span: [z0, z1], glow: eng.glow, glowI: eng.glowI };
+  const g = new THREE.Group(); let tris = 0;
+  // nozzle triangles, joined into openings where they share a corner
+  const parent: number[] = [], find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const tri: { a: number; ctr: THREE.Vector3; lo: THREE.Vector3; hi: THREE.Vector3; glow: Float32Array; i: number }[] = [], corner = new Map<string, number>();
+  const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
   for (const p of ps) {
-    p.g.applyMatrix4(T); smoothNormals(p.g); p.g.computeBoundingBox(); rear = Math.max(rear, p.g.boundingBox!.max.z); tris += p.g.attributes.position.count / 3; reg(p.g);
+    p.g.applyMatrix4(T); smoothNormals(p.g); tris += p.g.attributes.position.count / 3; reg(p.g);
     const map = (p.m as THREE.MeshStandardMaterial).map ?? null; if (map) { map.anisotropy = 4; reg(map); }
-    g.add(new THREE.Mesh(p.g, M.cel({ map, rimTint })), new THREE.Mesh(p.g, M.ink(2.4)));
+    const pos = p.g.attributes.position, uv = p.g.attributes.uv, glow = new Float32Array(pos.count);
+    if (map && uv) {
+      const d = atlasPixels(map);
+      for (let i = 0; i < pos.count; i += 3) {
+        const u = (uv.getX(i) + uv.getX(i + 1) + uv.getX(i + 2)) / 3, v = (uv.getY(i) + uv.getY(i + 1) + uv.getY(i + 2)) / 3;
+        const px = Math.min(d.width - 1, Math.max(0, Math.floor((u - Math.floor(u)) * d.width))), py = Math.min(d.height - 1, Math.max(0, Math.floor((v - Math.floor(v)) * d.height))), q = (py * d.width + px) * 4;
+        if (Math.abs(d.data[q] - nc[0]) > 20 || Math.abs(d.data[q + 1] - nc[1]) > 20 || Math.abs(d.data[q + 2] - nc[2]) > 20) continue;
+        va.fromBufferAttribute(pos, i); vb.fromBufferAttribute(pos, i + 1); vc.fromBufferAttribute(pos, i + 2);
+        const ctr = va.clone().add(vb).add(vc).divideScalar(3); if (ctr.z < z1 - eng.rear * (z1 - z0)) continue; // a cockpit or trim of the same colour, not an engine
+        glow[i] = glow[i + 1] = glow[i + 2] = 1;
+        const id = tri.length; parent.push(id);
+        tri.push({ a: vb.clone().sub(va).cross(vc.clone().sub(va)).length() / 2, ctr, lo: va.clone().min(vb).min(vc), hi: va.clone().max(vb).max(vc), glow, i });
+        for (const w of [va, vb, vc]) { const key = w.x.toFixed(3) + "," + w.y.toFixed(3) + "," + w.z.toFixed(3); const j = corner.get(key); if (j === undefined) corner.set(key, id); else parent[find(id)] = find(j); }
+      }
+    }
+    p.g.setAttribute("glow", new THREE.BufferAttribute(glow, 1));
+    g.add(new THREE.Mesh(p.g, M.cel({ map, rimTint, hull, smooth: 0.75 })), new THREE.Mesh(p.g, M.ink(2.4)));
   }
-  // the engine light is code: a short cone stretching back from the tail, and a soft glow on it.
-  // The cone's base sits at its own origin, so stretching it (motion.ts scales the jet) keeps it on the hull.
-  const u = length / 8;
+  const groups = new Map<number, { a: number; lo: THREE.Vector3; hi: THREE.Vector3; tris: number[] }>();
+  tri.forEach((t, i) => { const r = find(i), s = groups.get(r); if (!s) groups.set(r, { a: t.a, lo: t.lo.clone(), hi: t.hi.clone(), tris: [i] }); else { s.a += t.a; s.lo.min(t.lo); s.hi.max(t.hi); s.tris.push(i); } });
+  const total = tri.reduce((s, t) => s + t.a, 0), halfW = (size.x * k) / 2;
+  const holes = [...groups.values()].filter((s) => s.a > total * 0.03).map((s) => ({ c: s.lo.clone().add(s.hi).multiplyScalar(0.5), sx: s.hi.x - s.lo.x, sy: s.hi.y - s.lo.y, mouth: s.hi.z, tris: s.tris }));
+  const burning = holes.filter((h) => eng.plume === "all" || Math.abs(h.c.x) > 0.12 * halfW);
+  // an opening without a plume glows dimly (a lit intake), never white: bloom made the hero's tail one white disc
+  for (const h of holes) if (!burning.includes(h)) for (const j of h.tris) tri[j].glow[tri[j].i] = tri[j].glow[tri[j].i + 1] = tri[j].glow[tri[j].i + 2] = 0.3;
+  // the plumes: an open cone per opening, shaped to it, bright at the nozzle and gone at its tip (additive, so black is nothing)
   const additive = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false } as const;
-  const jet = new THREE.Mesh(reg(new THREE.ConeGeometry(0.32 * u, 2.2 * u, 12, 1, true).rotateX(Math.PI / 2).translate(0, 0, 1.1 * u)), reg(new THREE.MeshBasicMaterial({ color: hdr(glow.jet, 1.6), ...additive, side: THREE.DoubleSide })));
-  jet.name = "jet"; jet.position.z = rear - 0.15 * u; g.add(jet);
-  const core = new THREE.Sprite(reg(new THREE.SpriteMaterial({ map: reg(glowTex()), color: hdr(glow.core, 2.6), ...additive })));
-  core.position.set(0, 0, rear + 0.05 * u); core.scale.setScalar(1.5 * u); core.name = "core"; g.add(core);
+  const cone = reg(new THREE.ConeGeometry(0.5, 1, 16, 4, true).rotateX(Math.PI / 2).translate(0, 0, 0.5));
+  const cp = cone.attributes.position, cc = new Float32Array(cp.count * 3);
+  for (let i = 0; i < cp.count; i++) { const f = Math.pow(1 - cp.getZ(i), 1.6); cc.set([f, f, f], i * 3); }
+  cone.setAttribute("color", new THREE.BufferAttribute(cc, 3));
+  const jetMat = reg(new THREE.MeshBasicMaterial({ color: hdr(eng.jet, 1.1), vertexColors: true, ...additive, side: THREE.DoubleSide }));
+  const mouth = burning.reduce((m, h) => Math.max(m, h.mouth), -Infinity);
+  const jet = new THREE.Group(); jet.name = "jet"; jet.position.z = isFinite(mouth) ? mouth : z1; g.add(jet); // motion.ts stretches this along z: the plumes grow back from the nozzles
+  const coreMat = reg(new THREE.SpriteMaterial({ map: reg(glowTex()), color: hdr(eng.core, 1.0), ...additive }));
+  for (const h of burning) {
+    const w = Math.max(h.sx, 0.3), ht = Math.max(h.sy, 0.3), L = 4.5 * Math.sqrt(w * ht) + 1.6; // long enough to read from the side
+    const m = new THREE.Mesh(cone, jetMat); m.position.set(h.c.x, h.c.y, h.mouth - jet.position.z - 0.02); m.scale.set(w * 0.95, ht * 0.95, L); jet.add(m);
+    const s = new THREE.Sprite(coreMat); s.position.set(h.c.x, h.c.y, h.mouth + 0.04); s.scale.setScalar(Math.max(w, ht) * 1.5); g.add(s); // a small hot spot at the mouth, not a disc over the tail
+  }
   g.userData.nose = o.userData.nose; g.userData.triangles = tris; g.userData.size = size.clone().multiplyScalar(k).toArray().map((v) => +v.toFixed(2));
+  g.userData.nozzles = holes.map((h) => ({ at: h.c.toArray().map((v) => +v.toFixed(2)), w: +h.sx.toFixed(2), h: +h.sy.toFixed(2), mouth: +h.mouth.toFixed(2), plume: burning.includes(h) }));
   return g;
 }
 function glowTex() {
@@ -294,7 +399,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
   // ---- asteroids: the library rocks, instanced, cel shaded with an ink line, none inside 7 m of the path
   const ar = rng(5);
   const rockGeo = assets.rocks.map((r) => reg(rockGeometry(r))), NR = rockGeo.length;
-  const rockMat = M.cel({}), rockInk = M.ink(2.0);
+  const rockMat = M.cel({ smooth: 1 }), rockInk = M.ink(2.0);
   type Rock = { p: THREE.Vector3; s: number; ax: THREE.Vector3; w: number; ph: number; shape: number };
   const rocks: Rock[] = [];
   const zA0 = 25, zA1 = zOf(13.3) - 60;
@@ -314,15 +419,19 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
     asteroidGroup.add(m, line); return m;
   });
   const dummy = new THREE.Object3D(), q = new THREE.Quaternion();
-  function placeRocks(t: number) {
-    const idx = rockGeo.map(() => 0);
-    for (const r of rocks) { q.setFromAxisAngle(r.ax, r.ph + r.w * t); dummy.position.copy(r.p); dummy.quaternion.copy(q); dummy.scale.setScalar(r.s); dummy.updateMatrix(); rockMesh[r.shape].setMatrixAt(idx[r.shape]++, dummy.matrix); }
+  const stretch = new THREE.Matrix4();
+  /** the rocks at time t; at the warp they stretch along the flight into streaks (scaled in world z, about each rock) */
+  function placeRocks(t: number, warp = 0) {
+    const idx = rockGeo.map(() => 0); stretch.makeScale(1, 1, 1 + warp * 40);
+    for (const r of rocks) { q.setFromAxisAngle(r.ax, r.ph + r.w * t); dummy.position.set(0, 0, 0); dummy.quaternion.copy(q); dummy.scale.setScalar(r.s * (1 - 0.6 * warp)); dummy.updateMatrix(); dummy.matrix.premultiply(stretch).setPosition(r.p); rockMesh[r.shape].setMatrixAt(idx[r.shape]++, dummy.matrix); }
     rockMesh.forEach((m) => (m.instanceMatrix.needsUpdate = true));
   }
 
   // ---- ships: library models, repainted, noses to -z ---------------------------------------------
-  const hero = shipFrom(assets.ships.hero, SHIP_FILES.hero, HERO_PAINT, 8, { core: "#dcecff", jet: "#7fb4ff" }, M, reg); scene.add(hero);
-  const pursuerBase = shipFrom(assets.ships.pursuer, SHIP_FILES.pursuer, PURSUER_PAINT, 8, { core: "#ffd27a", jet: "#ffb347" }, M, reg, "#ffb347"); // an amber rim: no blue on the pursuers
+  // the engines: the hero's are the blue-lined openings in its tail (#222222 before the repaint), the outer two with plumes;
+  // the pursuers' are the gold ring banks on their pods (#747474)
+  const hero = shipFrom(assets.ships.hero, SHIP_FILES.hero, HERO_PAINT, 8, { nozzle: "#7fb4ff", rear: 0.45, plume: "outer", core: "#9cc8ff", jet: "#5a9cff", glow: "#5aa0ff", glowI: 1.7 }, { kind: 1, decal: "#4f8fff", porthole: "#ffe2a8" }, M, reg); scene.add(hero);
+  const pursuerBase = shipFrom(assets.ships.pursuer, SHIP_FILES.pursuer, PURSUER_PAINT, 8, { nozzle: "#ffd27a", rear: 0.8, plume: "all", core: "#ffc26a", jet: "#ffa030", glow: "#ffb040", glowI: 1.8 }, { kind: 2, decal: "#ffb347", porthole: "#ffd27a" }, M, reg, "#ffb347"); // an amber rim: no blue on the pursuers
   const pursuers = [0, 1, 2].map(() => { const s = pursuerBase.clone(); s.scale.setScalar(1.5); scene.add(s); return s; });
   const tracers = new THREE.InstancedMesh(reg(new THREE.BoxGeometry(0.14, 0.14, 5)), reg(new THREE.MeshBasicMaterial({ color: hdr("#ffb347", 2.2), fog: false })), 6); tracers.frustumCulled = false; scene.add(tracers);
 
@@ -332,7 +441,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
   for (let i = 0; i < NS; i++) { streak.th[i] = wr() * 6.283; streak.r[i] = 3.5 + Math.pow(wr(), 1.5) * 38; streak.p[i] = wr(); const k = wr(); streaks.setColorAt(i, k < 0.4 ? col("#ffffff") : k < 0.7 ? col("#6aa8ff") : col("#ffb347")); }
   const RING = 760, pl = planetFrom(assets.planet, RING), planetHaze = { value: 0 };
   const planetMat = M.cel({ kind: "planet", fog: false, haze: planetHaze });
-  Object.assign(planetMat.uniforms, { keyDir: { value: new THREE.Vector3(1, 0.35, 0.2).normalize() }, rS: { value: pl.rS }, rIn: { value: pl.rIn }, rOut: { value: pl.rOut }, axis: { value: pl.axis } });
+  Object.assign(planetMat.uniforms, { shade: { value: col("#3a2a26") }, keyDir: { value: new THREE.Vector3(1, 0.35, 0.2).normalize() }, rS: { value: pl.rS }, rIn: { value: pl.rIn }, rOut: { value: pl.rOut }, axis: { value: pl.axis } });
   reg(pl.g);
   const planetZ = zOf(18) - 950, planet = new THREE.Group();
   const pm = new THREE.Mesh(pl.g, planetMat), pInk = new THREE.Mesh(pl.g, M.ink(2.2, { near: 1e6, fog: false, haze: planetHaze }));
@@ -356,7 +465,10 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
     const list = placed[k]; if (!list.length) return;
     for (const part of kd.parts) {
       const isWin = part.name === "window", isWall = part.name === "_defaultMat";
-      const im = new THREE.InstancedMesh(reg(part.g), M.cel({ color: part.color, kind: isWin ? "window" : undefined }), list.length);
+      const mat = M.cel({ color: part.color, kind: isWin ? "window" : undefined });
+      // the glass and its frames lie flat on the wall: without an offset they z-fight with it, which read as speckle across the panes
+      if (isWin || part.name === "border" || part.name === "trim") Object.assign(mat, { polygonOffset: true, polygonOffsetFactor: isWin ? -2 : -1, polygonOffsetUnits: isWin ? -4 : -2 });
+      const im = new THREE.InstancedMesh(reg(part.g), mat, list.length);
       list.forEach((b, i) => { dummy.position.set(b.x, 0, b.z); dummy.rotation.set(0, b.rot, 0); dummy.scale.setScalar(b.w); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix); if (isWall) im.setColorAt(i, WALLS[b.wall]); });
       im.computeBoundingSphere(); const line = new THREE.InstancedMesh(part.g, towerInk, list.length); line.instanceMatrix = im.instanceMatrix; line.boundingSphere = im.boundingSphere;
       cityGroup.add(im, line);
@@ -380,7 +492,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
   const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new BloomEffect({ luminanceThreshold: 1.0, luminanceSmoothing: 0.25, intensity: 1.2, mipmapBlur: true, radius: 0.7, resolutionScale: opts.small ? 0.5 : 0.75 });
-  const grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY, premultiply: false }); grain.blendMode.opacity.value = 0.07;
+  const grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY, premultiply: false }); grain.blendMode.opacity.value = 0.045;
   composer.addPass(new EffectPass(camera, bloom, new VignetteEffect({ offset: 0.32, darkness: 0.6 }), grain));
   if (!opts.small) composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM })));
   let size = { w: 1280, h: 720 }, lastLt = 0;
@@ -390,14 +502,14 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
   function look(lt: number, tt: number, wgt: { a: number; b: number; c: number }, warp: number) {
     lastLt = lt;
     const P = PAL;
-    const blend = (k: "top" | "mid" | "bot" | "fog" | "key" | "rim" | "sh", out: THREE.Color) => out.setRGB(P.A[k].r * wgt.a + P.B[k].r * wgt.b + P.C[k].r * wgt.c, P.A[k].g * wgt.a + P.B[k].g * wgt.b + P.C[k].g * wgt.c, P.A[k].b * wgt.a + P.B[k].b * wgt.b + P.C[k].b * wgt.c);
+    const blend = (k: "top" | "mid" | "bot" | "fog" | "key" | "rim" | "sh" | "ink", out: THREE.Color) => out.setRGB(P.A[k].r * wgt.a + P.B[k].r * wgt.b + P.C[k].r * wgt.c, P.A[k].g * wgt.a + P.B[k].g * wgt.b + P.C[k].g * wgt.c, P.A[k].b * wgt.a + P.B[k].b * wgt.b + P.C[k].b * wgt.c);
     blend("top", skyU.top.value); blend("mid", skyU.mid.value); blend("bot", skyU.bot.value);
     blend("fog", scene.fog!.color);
     const haze = bump(lt, [16.1, 17.3, 18.9]); // warp to city: the sky and fog go amber and the towers come out of it
     const hz = Math.min(1, haze * 1.15); skyU.top.value.lerp(P.C.fog, hz); skyU.mid.value.lerp(P.C.fog, hz); skyU.bot.value.lerp(P.C.bot, hz); // straight to amber: blue sky half-mixed with amber read grey-lavender scene.fog!.color.lerp(P.C.fog, haze);
     const dens = haze * 0.011 + P.A.dens * wgt.a + P.B.dens * wgt.b + P.C.dens * wgt.c;
     (scene.fog as THREE.FogExp2).density = dens; U.fogDens.value = dens; (U.fogCol.value as THREE.Color).copy(scene.fog!.color);
-    blend("key", U.keyCol.value as THREE.Color); blend("rim", U.rimCol.value as THREE.Color); blend("sh", U.shade.value as THREE.Color);
+    blend("key", U.keyCol.value as THREE.Color); blend("rim", U.rimCol.value as THREE.Color); blend("sh", U.shade.value as THREE.Color); blend("ink", U.ink.value as THREE.Color);
     U.rimI.value = P.A.rimI * wgt.a + P.B.rimI * wgt.b + P.C.rimI * wgt.c;
     sky.position.copy(camera.position); stars.position.copy(camera.position); starMat.opacity = wgt.a;
     sun.position.set(camera.position.x + 80, camera.position.y + mix(240, 14, wgt.c), camera.position.z - 1500); sun.lookAt(camera.position);
@@ -405,7 +517,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
     // visibility by section
     const a = tt < 12.85, b = lt > 11.8 && lt < 18.8, c = lt > 16.6 && lt < WRAP;
     asteroidGroup.visible = a; streaks.visible = b; planet.visible = lt > 11.3 && lt < 18.9; cityGroup.visible = c;
-    if (a) placeRocks(lt);
+    if (a) placeRocks(lt, warp);
     // the planet grows out of the dark as the warp builds, and shrinks into the amber haze as it ends
     const ps = mix(0.18, 1, sm(11.3, 13.4, lt)) * mix(1, 0.3, sm(15.9, 17.8, lt)); planet.scale.setScalar(ps);
     planetHaze.value = clamp(sm(16.1, 18.0, lt) * 0.95 + (1 - sm(11.3, 12.4, lt)) * 0.6);
@@ -419,7 +531,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
         const len = Math.max(0.01, (0.4 + warp * 22) * (0.5 + 0.5 * Math.sin(i * 12.9))), x = camera.position.x + Math.cos(th) * r, y = camera.position.y + Math.sin(th) * r * 0.75;
         const over = sDir.set(x - camera.position.x, y - camera.position.y, zw - len / 2 - camera.position.z).normalize().dot(planetDir) > cosA || sDir.set(x - camera.position.x, y - camera.position.y, zw + len / 2 - camera.position.z).normalize().dot(planetDir) > cosA;
         dummy.position.set(x, y, zw); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, len); if (over) dummy.scale.setScalar(1e-4); dummy.updateMatrix(); streaks.setMatrixAt(i, dummy.matrix); }
-      streaks.instanceMatrix.needsUpdate = true; (streaks.material as THREE.MeshBasicMaterial).opacity = clamp(warp * 1.4);
+      streaks.instanceMatrix.needsUpdate = true; (streaks.material as THREE.MeshBasicMaterial).opacity = clamp(warp * 1.4) * (1 - sm(15.9, 16.6, lt)); // gone before the city shows: none may cross a tower
     }
     if (c) { ground.position.set(camera.position.x, 0, camera.position.z); streetTex.offset.set(camera.position.x / GT, -camera.position.z / GT); } // world-fixed: the plane rides with the camera, the paving does not
     const fl = Math.max(bump(lt, FLASH[0]), bump(lt, FLASH[2])); // no flash at 18 s: the warp-to-city change is an amber haze, not a wash
