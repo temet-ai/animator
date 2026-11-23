@@ -53,7 +53,7 @@ Output goes to `.anim/<scene>/out/`, which git ignores. A review clip worth keep
 ## Where scenes are used
 
 `scenes/<name>/scene.json` names the live copy. The stage cover lives in temet-ai at
-`site/preview/app/components/stage/`, on a draft branch until Dawid approves it. temet-ai's
+`site/preview/app/components/stage/`, live on temet.ai since 23 November. Changes go on a new draft branch there. temet-ai's
 deploy rules apply there: push to a branch, preview with
 `scripts/deploy --ref <branch>`, never deploy production from here.
 

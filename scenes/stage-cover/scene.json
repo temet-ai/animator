@@ -2,6 +2,10 @@
   "title": "Round stage cover, temet.ai ask-kit kits post",
   "live": "/mnt/data/projects/temet/temet-ai/site/preview/app/components/stage",
   "liveAssets": "/mnt/data/projects/temet/temet-ai/site/preview/public/assets/stage",
-  "files": ["scene.ts", "skinned.ts", "figures.ts"],
-  "note": "The live copy sits on temet-ai's draft branch draft/findings/ask-kit-kits-22-november until Dawid approves the cover. Sync into that branch's worktree with --to."
+  "files": [
+    "scene.ts",
+    "skinned.ts",
+    "figures.ts"
+  ],
+  "note": "Live on temet.ai since 23 November 2026 (main at 33fe30c, cover from a9b474c). Further cover work goes on a new temet-ai draft branch: sync into that branch's worktree with --to, push the branch, preview with scripts/deploy --ref <branch>."
 }
