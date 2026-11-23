@@ -116,7 +116,7 @@ function shipFrom(root: THREE.Object3D, look: Look, reg: <T extends { dispose():
     for (let i = 0; i + 2 < pos.count; i += 3) {
       // the atlas is dark all over, so paint roles come from where the triangle sits on the ship
       const cx = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3, cy = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3, cz = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;
-      const role: Role = cz > bb.max.z * 0.9 ? "glow" : cy > bb.max.y * 0.55 && cz < bb.min.z * 0.1 && Math.abs(cx) < bb.max.x * 0.3 ? "cockpit" : Math.abs(cx) > bb.max.x * 0.72 || cz > bb.max.z * 0.6 ? "trim" : "hull", cc = colour[role], dst = role === "cockpit" || role === "glow" ? lit : solid; count[role]++;
+      const role: Role = cz > bb.max.z * 0.9 ? "glow" : cy > bb.max.y * 0.55 && cz < bb.min.z * 0.1 && Math.abs(cx) < bb.max.x * 0.3 ? "cockpit" : Math.abs(cx) > bb.max.x * 0.9 || cz > bb.max.z * 0.8 ? "trim" : "hull", cc = colour[role], dst = role === "cockpit" || role === "glow" ? lit : solid; count[role]++;
       for (let j = i; j < i + 3; j++) { dst.p.push(pos.getX(j), pos.getY(j), pos.getZ(j)); dst.n.push(nor.getX(j), nor.getY(j), nor.getZ(j)); dst.c.push(cc.r, cc.g, cc.b); rear = Math.max(rear, pos.getZ(j)); }
     }
   }
@@ -300,7 +300,7 @@ const PD0 = [26, 24, 22], PD1 = [18, 16, 14], PX = [6, 15, 10.5], PY = [1.5, -2,
     else if (sh < 24) { Pc.set(pathX(22.5) + 7, 2.2, zOf(22.5)); Lc.copy(hp); }
     else if (sh < 26) { rel(Pc, -6, 0.5, mix(-7, 7, ez((sh - 24) / 2))); Lc.copy(Pc).add(cp.set(1, 0, 0)); }
     else if (sh < 28) { rel(Pc, 3, 2, -4); rel(Lc, 0, 0.3, 24); }
-    else { const u = sm(28.2, 29.75, sh); rel(Pc, -10, 16, 28); rel(Lc, 0, 6, -60); const P2 = new THREE.Vector3(), L2 = new THREE.Vector3(); OPEN(P2, L2, 0); Pc.lerp(P2, u); Lc.lerp(L2, u); }
+    else { const u = sm(28.2, 29.75, sh); rel(Pc, 0, 105, 45); rel(Lc, 0, 40, -200); const P2 = new THREE.Vector3(), L2 = new THREE.Vector3(); OPEN(P2, L2, 0); Pc.lerp(P2, u); Lc.lerp(L2, u); }
     camera.position.copy(Pc);
     if (lt > 17 && lt < 29) camera.position.y = Math.max(camera.position.y, 1.2);
     camera.up.set(0, 1, 0); camera.lookAt(Lc); camera.rotateZ(bank * 0.5 + 0.012 * Math.sin(lt * 3.1) * (1 + warp * 3));
