@@ -49,7 +49,7 @@ const wtOf = (lane) => path.join(ROOT, ".lanes", `${scene}-${lane}`);
 function prepare(lane, base) {
   const wt = wtOf(lane), branch = `lanes/${scene}/${lane}`;
   if (!fs.existsSync(wt)) git(["worktree", "add", "-B", branch, wt, base]);
-  else { git(["checkout", "-B", branch, base], wt); git(["reset", "--hard", base], wt); }
+  else { git(["reset", "--hard"], wt); git(["clean", "-fdq", "-e", "node_modules", "-e", ".anim"], wt); git(["checkout", "-B", branch, base], wt); git(["reset", "--hard", base], wt); }
   if (!fs.existsSync(path.join(wt, "node_modules"))) fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(wt, "node_modules"));
   // the lane starts from the baseline's review
   const from = reviewOf(ROOT), to = reviewOf(wt);
