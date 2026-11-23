@@ -1,0 +1,10 @@
+import { createRequire } from "module";
+const require = createRequire("/home/unit/.npm/_npx/381cec31605a419a/node_modules/");
+const { chromium } = require("playwright");
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", args: ["--use-angle=vulkan","--enable-features=Vulkan","--ignore-gpu-blocklist","--enable-gpu"] });
+const p = await b.newPage({ viewport: { width: 960, height: 540 } });
+p.on("pageerror", e => console.log("pageerror", e.message));
+await p.goto("http://127.0.0.1:8762/index.html?w=960&h=540&t=27.85&nopost");
+await p.waitForFunction(() => window.__done, null, { timeout: 60000 });
+console.log((await p.evaluate(() => window.__stage.nanSources())).join("\n"));
+await b.close();

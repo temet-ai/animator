@@ -1,0 +1,12 @@
+import { createRequire } from "module";
+const require = createRequire("/home/unit/.npm/_npx/381cec31605a419a/node_modules/");
+const { chromium } = require("playwright");
+const [,, qs, out] = process.argv;
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", args: ["--use-angle=vulkan","--enable-features=Vulkan","--ignore-gpu-blocklist","--enable-gpu"] });
+const p = await b.newPage({ viewport: { width: 960, height: 540 } });
+p.on("console", m => { if (m.type() !== "log") console.log("console", m.type(), m.text().slice(0, 300)); });
+p.on("pageerror", e => console.log("pageerror", e.message));
+await p.goto("http://127.0.0.1:8762/index.html?w=960&h=540&t=27.85" + qs);
+await p.waitForFunction(() => window.__done, null, { timeout: 60000 });
+await p.waitForTimeout(500);
+await p.screenshot({ path: out }); await b.close();

@@ -1,0 +1,25 @@
+{
+  "name": "animator",
+  "private": true,
+  "type": "module",
+  "description": "Make and check real-time three.js animations frame by frame.",
+  "bin": {
+    "anim": "tools/anim.mjs"
+  },
+  "scripts": {
+    "anim": "node tools/anim.mjs"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "@types/three": "^0.187.0",
+    "esbuild": "^0.25.0",
+    "meshoptimizer": "^1.3.0",
+    "pixelmatch": "^8.0.0",
+    "playwright-core": "^1.56.1",
+    "pngjs": "^7.0.0",
+    "postprocessing": "^6.39.5",
+    "three": "^0.186.1"
+  }
+}

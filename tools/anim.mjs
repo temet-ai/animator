@@ -1,0 +1,239 @@
+#!/usr/bin/env node
+// anim: make and check a scene in scenes/<name>/ frame by frame. `anim help` lists the commands.
+import { build as esbuild } from "esbuild";
+import { chromium } from "playwright-core";
+import { PNG } from "pngjs";
+import pixelmatch from "pixelmatch";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { parseArgs } from "node:util";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const OUT = path.join(ROOT, ".anim");
+const CHROME = process.env.CHROME || "/usr/bin/google-chrome-stable";
+
+const HELP = `anim <command> [scene] [options]
+
+  build <scene>                 bundle scenes/<scene>/entry.ts into .anim/<scene>/
+  shoot <scene> -t 1,2.5        stills at those seconds          -s 1440x810 --gpu --small --view JSON
+  rec <scene> --from 0 --secs 8 frame-exact mp4                  --fps 30 -s 1280x720 --gpu
+  sheet <scene>                 contact sheet over one loop      --n 16 --from 0 --to LOOP -s 480x270
+  gpucheck <scene> -t 1,2       same frames on SwiftShader and the real GPU; fails on a black or different frame
+  perf <scene>                  ms per frame on the real GPU     --throttle 4 -s 1440x810 --small
+  probe <scene> <name>          print scene probe values          --from 0 --to 4 --step 0.04
+  page <url>                    screenshot a real page            -s 1440x900,390x844 --gpu --reduced --nogl --wait 1500
+  cvd <png...>                  red-green colour-blind versions (deutan, protan) beside each image
+  live <scene>                  serve the scene and print its URL, for a look in a real browser
+
+Output goes to .anim/<scene>/out/ unless -o is given. Every command builds first.`;
+
+const { values: o, positionals: [cmd, ...pos] } = parseArgs({
+  allowPositionals: true,
+  options: {
+    t: { type: "string", short: "t" }, size: { type: "string", short: "s" }, out: { type: "string", short: "o" },
+    gpu: { type: "boolean" }, small: { type: "boolean" }, view: { type: "string" },
+    from: { type: "string" }, to: { type: "string" }, secs: { type: "string" }, fps: { type: "string" },
+    n: { type: "string" }, step: { type: "string" }, throttle: { type: "string" },
+    reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
+  },
+});
+
+const size = (def) => (o.size || def).split(",").map((s) => s.split("x").map(Number));
+const [[W, H]] = size("1280x720");
+const outDir = (scene) => { const d = o.out ? path.resolve(o.out) : path.join(OUT, scene, "out"); fs.mkdirSync(d, { recursive: true }); return d; };
+
+const FLAGS = {
+  // the software renderer: the same pixels on every machine, slow, and blind to driver bugs
+  swiftshader: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+  // the desktop's NVIDIA card through ANGLE on Vulkan, like Chrome on Dawid's desktop
+  gpu: ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"],
+  nogl: ["--disable-gpu", "--disable-webgl", "--disable-3d-apis"],
+};
+const launch = (kind) => chromium.launch({ executablePath: CHROME, args: FLAGS[kind] });
+
+async function build(scene) {
+  const dir = path.join(ROOT, "scenes", scene);
+  if (!fs.existsSync(path.join(dir, "entry.ts"))) throw new Error(`no scenes/${scene}/entry.ts`);
+  const dist = path.join(OUT, scene);
+  fs.mkdirSync(dist, { recursive: true });
+  const gen = path.join(dist, "entry.gen.ts");
+  fs.writeFileSync(gen, `import S from ${JSON.stringify(path.join(dir, "entry.ts"))};\nimport { host } from ${JSON.stringify(path.join(ROOT, "tools/runtime/host.ts"))};\nhost(S);\n`);
+  await esbuild({ entryPoints: [gen], bundle: true, format: "esm", outfile: path.join(dist, "main.js"), logLevel: "warning", nodePaths: [path.join(ROOT, "node_modules")] });
+  fs.writeFileSync(path.join(dist, "index.html"), `<!doctype html><meta charset="utf-8"><body><script type="module" src="main.js"></script></body>`);
+  if (fs.existsSync(path.join(dir, "assets"))) fs.cpSync(path.join(dir, "assets"), path.join(dist, "assets"), { recursive: true });
+  return dist;
+}
+
+function serve(dir) {
+  const types = { ".html": "text/html", ".js": "text/javascript", ".glb": "model/gltf-binary", ".png": "image/png", ".webp": "image/webp", ".ktx2": "image/ktx2", ".json": "application/json" };
+  const srv = http.createServer((req, res) => {
+    if (req.url === "/favicon.ico") { res.writeHead(204).end(); return; }
+    const p = path.join(dir, decodeURIComponent(new URL(req.url, "http://x").pathname));
+    if (!p.startsWith(dir) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404).end(); return; }
+    res.writeHead(200, { "content-type": types[path.extname(p)] || "application/octet-stream" });
+    fs.createReadStream(p).pipe(res);
+  });
+  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ url: `http://127.0.0.1:${srv.address().port}/`, close: () => srv.close() })));
+}
+
+/** open the scene at w x h in a browser and return the page, ready for __anim calls */
+async function open(scene, kind, w, h, extra = "") {
+  const srv = await serve(await build(scene));
+  const browser = await launch(kind);
+  const page = await browser.newPage({ viewport: { width: w, height: h } });
+  page.on("pageerror", (e) => console.error("pageerror:", e.message));
+  page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") console.error(`console.${m.type()}:`, m.text().slice(0, 300)); });
+  const q = new URLSearchParams({ w, h }); if (o.small) q.set("small", ""); if (o.view) q.set("view", o.view);
+  await page.goto(srv.url + "index.html?" + q + extra);
+  await page.waitForFunction(() => window.__ready, null, { timeout: 60000 });
+  const meta = await page.evaluate(() => ({ LOOP: __anim.LOOP, BEAT: __anim.BEAT, POSTER_T: __anim.POSTER_T, renderer: __anim.renderer() }));
+  return { page, meta, close: async () => { await browser.close(); srv.close(); } };
+}
+
+const frame = async (page, t) => { await page.evaluate((t) => __anim.render(t), t); return page.screenshot(); };
+const times = () => (o.t ? o.t.split(",").map(Number) : null);
+const num = (v, d) => (v === undefined ? d : v === "LOOP" ? null : Number(v));
+
+function luma(png) {
+  const { data } = PNG.sync.read(png); let s = 0;
+  for (let i = 0; i < data.length; i += 4) s += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+  return s / (data.length / 4) / 255;
+}
+
+// Machado, Oliveira & Fernandes 2009, severity 1.0, applied in linear RGB
+const CVD = {
+  deutan: [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.01182, 0.04294, 0.968881],
+  protan: [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998],
+};
+const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+const srgb = (c) => { c = Math.min(1, Math.max(0, c)); return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)); };
+
+const commands = {
+  async build([scene]) { console.log(await build(scene)); },
+
+  async shoot([scene]) {
+    const ts = times(); if (!ts) throw new Error("shoot needs -t");
+    const s = await open(scene, o.gpu ? "gpu" : "swiftshader", W, H);
+    for (const t of ts) { const f = path.join(outDir(scene), `${scene}-${W}x${H}-${t}${o.gpu ? "-gpu" : ""}.png`); fs.writeFileSync(f, await frame(s.page, t)); console.log(f); }
+    await s.close();
+  },
+
+  async rec([scene]) {
+    const fps = num(o.fps, 30), from = num(o.from, 0), secs = num(o.secs, 8);
+    const s = await open(scene, o.gpu ? "gpu" : "swiftshader", W, H);
+    const out = path.join(outDir(scene), `${scene}-${from}-${secs}s-${W}x${H}.mp4`);
+    const dir = out + ".frames"; fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir);
+    const n = Math.round(secs * fps);
+    for (let i = 0; i < n; i++) fs.writeFileSync(path.join(dir, String(i).padStart(5, "0") + ".png"), await frame(s.page, from + i / fps));
+    await s.close();
+    execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-framerate", String(fps), "-i", path.join(dir, "%05d.png"), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", out]);
+    console.log(out, n, "frames; stills in", dir);
+  },
+
+  async sheet([scene]) {
+    const [[w, h]] = size("480x270"); const n = num(o.n, 16);
+    const s = await open(scene, o.gpu ? "gpu" : "swiftshader", w, h);
+    const from = num(o.from, 0), to = +(num(o.to, null) ?? s.meta.LOOP).toFixed(2);
+    const dir = path.join(outDir(scene), `sheet-${from}-${to}`); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir);
+    const cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
+    for (let i = 0; i < n; i++) {
+      const t = from + ((to - from) * i) / n;
+      const raw = path.join(dir, `raw-${i}.png`); fs.writeFileSync(raw, await frame(s.page, t));
+      const beat = s.meta.BEAT ? `  beat ${(t / s.meta.BEAT).toFixed(1)}` : "";
+      execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", raw, "-vf", `drawtext=text='${t.toFixed(2)}s${beat}':x=8:y=8:fontsize=16:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=4`, path.join(dir, String(i).padStart(3, "0") + ".png")]);
+      fs.rmSync(raw);
+    }
+    await s.close();
+    const out = path.join(outDir(scene), `${scene}-sheet-${from}-${to}.png`);
+    execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-framerate", "1", "-i", path.join(dir, "%03d.png"), "-vf", `tile=${cols}x${rows}:padding=4:color=black`, "-frames:v", "1", out]);
+    console.log(out, `${n} frames from ${from}s to ${to}s`);
+  },
+
+  async gpucheck([scene]) {
+    const sw = await open(scene, "swiftshader", W, H), gp = await open(scene, "gpu", W, H);
+    console.log("software:", sw.meta.renderer, "\ngpu:     ", gp.meta.renderer);
+    if (/swiftshader/i.test(gp.meta.renderer)) console.log("WARNING: the gpu run fell back to software; this check proves nothing");
+    let bad = 0;
+    for (const t of times() ?? [0, sw.meta.POSTER_T, sw.meta.LOOP / 2]) {
+      const a = await frame(sw.page, t), b = await frame(gp.page, t);
+      const A = PNG.sync.read(a), B = PNG.sync.read(b), diff = new PNG({ width: A.width, height: A.height });
+      const ratio = pixelmatch(A.data, B.data, diff.data, A.width, A.height, { threshold: 0.2 }) / (A.width * A.height);
+      const la = luma(a), lb = luma(b);
+      const ok = lb > 0.35 * la && ratio < 0.25;
+      if (!ok) bad++;
+      const f = path.join(outDir(scene), `gpucheck-${t}`);
+      fs.writeFileSync(f + "-sw.png", a); fs.writeFileSync(f + "-gpu.png", b); fs.writeFileSync(f + "-diff.png", PNG.sync.write(diff));
+      console.log(`${ok ? "ok  " : "FAIL"} t=${t}  luma sw ${la.toFixed(3)} gpu ${lb.toFixed(3)}  differing pixels ${(ratio * 100).toFixed(1)}%  ${f}-*.png`);
+    }
+    await sw.close(); await gp.close();
+    if (bad) process.exitCode = 1;
+  },
+
+  async perf([scene]) {
+    const s = await open(scene, "gpu", W, H, "&live");
+    const cdp = await s.page.context().newCDPSession(s.page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: num(o.throttle, 1) });
+    await s.page.waitForTimeout(1500);
+    const r = await s.page.evaluate(() => new Promise((res) => {
+      const ts = []; let last = performance.now();
+      const f = (now) => { ts.push(now - last); last = now; if (ts.length < 240) requestAnimationFrame(f); else {
+        ts.shift(); ts.sort((a, b) => a - b); const mean = ts.reduce((a, b) => a + b, 0) / ts.length;
+        res({ meanMs: +mean.toFixed(1), p95: +ts[Math.floor(ts.length * 0.95)].toFixed(1), fps: +(1000 / mean).toFixed(1), ...__anim.stats() }); } };
+      requestAnimationFrame(f); }));
+    console.log(JSON.stringify({ scene, size: `${W}x${H}`, small: !!o.small, throttle: num(o.throttle, 1), renderer: s.meta.renderer, ...r }));
+    await s.close();
+  },
+
+  async probe([scene, name]) {
+    const s = await open(scene, "swiftshader", 320, 180);
+    const from = num(o.from, 0), to = num(o.to, null) ?? s.meta.LOOP, step = num(o.step, 0.04);
+    for (let t = from; t <= to + 1e-9; t += step) {
+      const v = await s.page.evaluate(([t, name]) => { __anim.render(t); return __anim.probe(name); }, [t, name]);
+      console.log(t.toFixed(3), JSON.stringify(v));
+    }
+    await s.close();
+  },
+
+  async page([url]) {
+    const browser = await launch(o.nogl ? "nogl" : o.gpu ? "gpu" : "swiftshader");
+    const dir = outDir("pages");
+    for (const [w, h] of size("1440x900,390x844")) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: w < 500 ? 3 : 1, reducedMotion: o.reduced ? "reduce" : "no-preference" });
+      const p = await ctx.newPage();
+      p.on("pageerror", (e) => console.error("pageerror:", e.message));
+      await p.goto(url, { waitUntil: "networkidle" });
+      await p.waitForTimeout(num(o.wait, 1500));
+      const f = path.join(dir, `${new URL(url).pathname.replace(/\W+/g, "-")}-${w}${o.gpu ? "-gpu" : ""}${o.reduced ? "-reduced" : ""}${o.nogl ? "-nogl" : ""}.png`);
+      await p.screenshot({ path: f }); console.log(f); await ctx.close();
+    }
+    await browser.close();
+  },
+
+  async cvd(files) {
+    for (const file of files) {
+      const src = PNG.sync.read(fs.readFileSync(file));
+      for (const [kind, m] of Object.entries(CVD)) {
+        const out = new PNG({ width: src.width, height: src.height });
+        for (let i = 0; i < src.data.length; i += 4) {
+          const r = lin(src.data[i]), g = lin(src.data[i + 1]), b = lin(src.data[i + 2]);
+          out.data[i] = srgb(m[0] * r + m[1] * g + m[2] * b);
+          out.data[i + 1] = srgb(m[3] * r + m[4] * g + m[5] * b);
+          out.data[i + 2] = srgb(m[6] * r + m[7] * g + m[8] * b);
+          out.data[i + 3] = 255;
+        }
+        const f = file.replace(/\.png$/, `-${kind}.png`); fs.writeFileSync(f, PNG.sync.write(out)); console.log(f);
+      }
+    }
+  },
+
+  async live([scene]) {
+    const srv = await serve(await build(scene));
+    console.log(`${srv.url}index.html?live&w=${W}&h=${H}   (Ctrl+C to stop)`);
+    await new Promise(() => {});
+  },
+};
+
+if (!cmd || o.help || cmd === "help" || !commands[cmd]) { console.log(HELP); process.exit(cmd && cmd !== "help" ? 1 : 0); }
+await commands[cmd](pos);

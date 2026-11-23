@@ -1,0 +1,14 @@
+import { NodeIO } from "@gltf-transform/core";
+import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
+import { prune, dedup, weld, reorder, quantize, meshopt } from "@gltf-transform/functions";
+import { MeshoptEncoder } from "meshoptimizer";
+const [,, inp, out] = process.argv;
+await MeshoptEncoder.ready;
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.encoder": MeshoptEncoder });
+const doc = await io.read(inp);
+for (const a of doc.getRoot().listAnimations()) if (!/\|(Man|Female)_(Walk|Clapping|Jump)$/.test(a.getName())) a.dispose();
+console.log("kept", doc.getRoot().listAnimations().map(a => a.getName()));
+await doc.transform(dedup(), prune({ keepLeaves: true }), weld(), reorder({ encoder: MeshoptEncoder }), quantize(), meshopt({ encoder: MeshoptEncoder, level: "medium" }));
+await io.write(out, doc);
+const r = doc.getRoot();
+console.log(out.split("/").pop(), "skins", r.listSkins().length, "joints", r.listSkins()[0]?.listJoints().length);
