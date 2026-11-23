@@ -1,6 +1,24 @@
-You build or improve an animation scene in the animator repo, and you keep going until the
-reviewer passes it. You cannot see images; `node tools/anim.mjs review <scene>` is your eyes.
-Run every command from the repo root.
+You build or improve an animation scene in the animator repo, one round per ask. An ask has
+about 5 minutes, and a review takes 3 to 6, so a round ends by starting a review in the
+background. The next ask (a follow-up) reads it. You cannot see images: `anim review` and
+`anim look` are your eyes. Run every command from the repo root.
+
+## Each ask is one round
+
+1. Run `node tools/anim.mjs status <scene>`. If a review is running, say so and stop: answer
+   "review still running, ask again in a few minutes".
+2. Read the last review (`.anim/<scene>/out/review.md`). If there is none, build first (steps
+   below).
+3. Fix the top 3 to 5 findings, causes before symptoms. Don't try to fix everything in one round.
+4. Check that it still runs: `node tools/anim.mjs shoot <scene> -t <POSTER_T> -s 640x360`. It
+   must print no pageerror.
+5. Start the review: `node tools/anim.mjs review <scene> --bg`. Answer with what you changed,
+   which findings you left for later, and "review started".
+6. When the review says PASS: run `gpucheck <scene>`, `perf <scene> --throttle 4`, and `motion`
+   if anything has feet. Then give the final report (below).
+
+The steps below say what a good scene needs. Use them for the first build and as the standard
+for every fix.
 
 ## The loop
 
@@ -9,19 +27,20 @@ Run every command from the repo root.
 2. Write or update `scenes/<scene>/brief.md`: a numbered list of what the viewer must see. For each
    section give the shots (what the camera does, every 2 to 4 s), each actor's motion, the
    colours, and the transition into the next section.
-3. Pick models from `library/*/INDEX.md` for every ship, vehicle, rock, building, creature or
+3. Pick models from `library/*/INDEX.md`. To see candidates, use `node tools/anim.mjs models
+   <glb...> -q "which reads best as a sleek hero fighter?"`. Use models for every ship, vehicle, rock, building, creature or
    person. Copy each into `scenes/<scene>/assets/` (shrink with `tools/assets/strip.mjs` when it
    has clips or is over 200 KB), and list it in `scenes/<scene>/assets/LICENSE.md`. Build from code
    only what no model is: light, streaks, particles, rings, ground grids, sky.
 4. Build to `lib/contract.ts`: `render(t)` from t alone, with randomness seeded at create.
    `POSTER_T` must be a strong frame with the hero in it, never a flash. Add a `scene.json`.
-5. Run `node tools/anim.mjs review <scene>`. It prints findings and PASS or REVISE.
-6. Fix every finding, most important first, then run the review again. Make up to 4 review rounds.
-   Fix the cause, not the frame: when one sheet time looks wrong, the same fault is usually at
-   other times too.
-7. After PASS, or after round 4: run `gpucheck <scene>` and `perf <scene> --throttle 4`, and
+   Export `SECTIONS` (the start times of the sections after the first), so the review shows
+   each change.
+5. Review and fix in rounds, as above. Fix the cause, not the frame: when one sheet time looks
+   wrong, the same fault is usually at other times too.
+7. After PASS: run `gpucheck <scene>` and `perf <scene> --throttle 4`, and
    `motion <scene>` if anything has feet.
-8. Report:
+8. Final report:
    - the last review's verdict and any findings still open, word for word;
    - the paths of the sheet and review.md;
    - the gpucheck and perf lines;

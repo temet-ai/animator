@@ -14,7 +14,7 @@ export async function host(S: SceneModule) {
   const handle = S.create(c, { small: q.has("small"), view, assets });
   handle.resize(w, h);
   const api = {
-    LOOP: S.LOOP, BEAT: S.BEAT, POSTER_T: S.POSTER_T ?? 0,
+    LOOP: S.LOOP, BEAT: S.BEAT, SECTIONS: S.SECTIONS ?? [], POSTER_T: S.POSTER_T ?? 0,
     render: (t: number) => handle.render(t),
     stats: () => handle.stats?.() ?? {},
     probe: (name: string) => handle.probe?.(name),

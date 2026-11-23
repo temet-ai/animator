@@ -9,6 +9,10 @@ check can test belongs in `tools/anim.mjs` too.
 - **Use made models.** Ships, vehicles, rocks, buildings, creatures and people come from
   `library/` (`lessons/made-figures-not-code-shapes.md`). Build from code only what no model is:
   light, streaks, particles, rings, sky, ground grids.
+- **Recolour every model to the scene's palette.** Library models come with their own colours
+  (magenta hulls, teal canopies). Replace each material's colour by its name or role, the way
+  the stage cover recolours its people (`scenes/stage-cover/skinned.ts`, `prepare`). Before
+  choosing a model, look at it with `anim models <glb...> -q "..."`.
 - **The hero reads at 390 px wide.** Make it at least a sixth of the frame width in most shots,
   with a silhouette and a colour nobody else has. (Chase review: a 45 px hero and 25 px
   pursuers merged into one smudge.)

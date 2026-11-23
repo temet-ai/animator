@@ -30,9 +30,12 @@ const HELP = `anim <command> [scene] [options]
   page <url>                    screenshot a real page            -s 1440x900,390x844 --gpu --reduced --nogl --wait 1500
   cvd <png...>                  red-green colour-blind versions (deutan, protan) beside each image
   sync <scene> [--to DIR]       copy the scene's files to where it is used (scene.json "live")
-  review <scene>                the animation-reviewer agent judges the sheet (and its colour-blind versions) against
+  review <scene> [--bg]         the animation-reviewer agent judges the sheet, the transition strips (and its colour-blind versions) against
                                 the brief and lessons; prints PASS or REVISE with findings; exit 1 on REVISE
                                 --model opus  --extra img.png,img2.png
+  models <glb...>               one labelled image of the models side by side, each turned three-quarters, with a 1 m grid
+                                (add -q "which fits ..." to have a model look at it and answer)
+  status <scene>                is a review running, its verdict, and whether the scene changed since
   look <png...> -q "question"   a model looks at images and answers (eyes for a session that has none)
   live <scene>                  serve the scene and print its URL, for a look in a real browser
 
@@ -45,7 +48,7 @@ const { values: o, positionals: [cmd, ...pos] } = parseArgs({
     gpu: { type: "boolean" }, small: { type: "boolean" }, view: { type: "string" },
     from: { type: "string" }, to: { type: "string" }, secs: { type: "string" }, fps: { type: "string" },
     n: { type: "string" }, slide: { type: "string" }, gap: { type: "string" }, step: { type: "string" }, throttle: { type: "string" },
-    to: { type: "string" }, model: { type: "string" }, extra: { type: "string" }, q: { type: "string", short: "q" }, reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
+    to: { type: "string" }, bg: { type: "boolean" }, model: { type: "string" }, extra: { type: "string" }, q: { type: "string", short: "q" }, reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
   },
 });
 
@@ -62,8 +65,9 @@ const FLAGS = {
 };
 const launch = (kind) => chromium.launch({ executablePath: CHROME, args: FLAGS[kind] });
 
-async function build(scene) {
-  const dir = path.join(ROOT, "scenes", scene);
+async function build(scene, extraAssets = []) {
+  let dir = path.join(ROOT, "scenes", scene);
+  if (!fs.existsSync(dir)) dir = path.join(ROOT, "tools/scenes", scene);
   if (!fs.existsSync(path.join(dir, "entry.ts"))) throw new Error(`no scenes/${scene}/entry.ts`);
   const dist = path.join(OUT, scene);
   fs.mkdirSync(dist, { recursive: true });
@@ -72,6 +76,7 @@ async function build(scene) {
   await esbuild({ entryPoints: [gen], bundle: true, format: "esm", outfile: path.join(dist, "main.js"), logLevel: "warning", nodePaths: [path.join(ROOT, "node_modules")] });
   fs.writeFileSync(path.join(dist, "index.html"), `<!doctype html><meta charset="utf-8"><body><script type="module" src="main.js"></script></body>`);
   if (fs.existsSync(path.join(dir, "assets"))) fs.cpSync(path.join(dir, "assets"), path.join(dist, "assets"), { recursive: true });
+  for (const f of extraAssets) { fs.mkdirSync(path.join(dist, "assets"), { recursive: true }); fs.copyFileSync(f, path.join(dist, "assets", path.basename(f))); }
   return dist;
 }
 
@@ -97,7 +102,7 @@ async function open(scene, kind, w, h, extra = "") {
   const q = new URLSearchParams({ w, h }); if (o.small) q.set("small", ""); if (o.view) q.set("view", o.view);
   await page.goto(srv.url + "index.html?" + q + extra);
   await page.waitForFunction(() => window.__ready, null, { timeout: 60000 });
-  const meta = await page.evaluate(() => ({ LOOP: __anim.LOOP, BEAT: __anim.BEAT, POSTER_T: __anim.POSTER_T, renderer: __anim.renderer() }));
+  const meta = await page.evaluate(() => ({ LOOP: __anim.LOOP, BEAT: __anim.BEAT, SECTIONS: __anim.SECTIONS, POSTER_T: __anim.POSTER_T, renderer: __anim.renderer() }));
   return { page, meta, close: async () => { await browser.close(); srv.close(); } };
 }
 
@@ -118,6 +123,25 @@ const CVD = {
 };
 const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 const srgb = (c) => { c = Math.min(1, Math.max(0, c)); return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)); };
+
+/** One image: a row per section change and the loop seam, 7 frames 0.2 s apart around each. */
+async function transitions(scene, dir) {
+  const [w, h] = [320, 180];
+  const s = await open(scene, "swiftshader", w, h);
+  const cuts = [...(s.meta.SECTIONS ?? []), 0];
+  if (cuts.length === 1 && !s.meta.SECTIONS?.length) { /* only the loop seam */ }
+  const tdir = path.join(dir, "transitions"); fs.rmSync(tdir, { recursive: true, force: true }); fs.mkdirSync(tdir);
+  let k = 0;
+  for (const c of cuts) for (let j = -3; j <= 3; j++) {
+    const t = (((c + j * 0.2) % s.meta.LOOP) + s.meta.LOOP) % s.meta.LOOP;
+    const raw = path.join(tdir, "raw.png"); fs.writeFileSync(raw, await frame(s.page, t));
+    execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", raw, "-vf", `drawtext=text='${t.toFixed(2)}s':x=6:y=6:fontsize=14:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=3`, path.join(tdir, String(k++).padStart(3, "0") + ".png")]);
+  }
+  await s.close();
+  const out = path.join(dir, `${scene}-transitions.png`);
+  execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-framerate", "1", "-i", path.join(tdir, "%03d.png"), "-vf", `tile=7x${cuts.length}:padding=3:color=black`, "-frames:v", "1", out]);
+  return out;
+}
 
 const commands = {
   async build([scene]) { console.log(await build(scene)); },
@@ -281,16 +305,66 @@ const commands = {
 
   async review([scene]) {
     const dir = outDir(scene);
+    if (o.bg) {
+      const { spawn } = await import("node:child_process");
+      const args = process.argv.slice(1).filter((a) => a !== "--bg");
+      const log = fs.openSync(path.join(dir, "review.log"), "w");
+      spawn(process.execPath, args, { cwd: ROOT, detached: true, stdio: ["ignore", log, log] }).unref();
+      fs.writeFileSync(path.join(dir, "review.pending"), new Date().toISOString());
+      console.log(`review of ${scene} started in the background; \`anim status ${scene}\` shows when it is done (3 to 6 minutes)`);
+      return;
+    }
+    fs.writeFileSync(path.join(dir, "review.pending"), new Date().toISOString());
+    if (fs.existsSync(path.join(dir, "review.md"))) fs.renameSync(path.join(dir, "review.md"), path.join(dir, "review-previous.md"));
+    try {
     await commands.sheet([scene]);
+    const strip = await transitions(scene, dir);
     const sheet = fs.readdirSync(dir).filter((f) => /-sheet-.*\.png$/.test(f) && !/-(deutan|protan)\.png$/.test(f)).map((f) => path.join(dir, f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
     await commands.cvd([sheet]);
-    const imgs = [sheet, sheet.replace(/\.png$/, "-deutan.png"), ...(o.extra ? o.extra.split(",").map((p) => path.resolve(p)) : [])];
+    const imgs = [sheet, sheet.replace(/\.png$/, "-deutan.png"), ...(strip ? [strip] : []), ...(o.extra ? o.extra.split(",").map((p) => path.resolve(p)) : [])];
     const brief = path.join(ROOT, "scenes", scene, "brief.md");
-    const prompt = `Review the animation scene "${scene}". Its brief is ${brief}. Images (read each one with the Read tool):\n${imgs.map((i) => "- " + i).join("\n")}\nThe first image is a contact sheet: 16 frames evenly spread over the whole loop, each labelled with its time. The second is the same sheet as a deuteranope sees it. Judge as Dawid would, against the brief, lessons/ and ~/.claude/taste/dawid.md. End with a line that is exactly PASS or REVISE, after the findings.`;
+    const prompt = `Review the animation scene "${scene}". Its brief is ${brief}. Images (read each one with the Read tool):\n${imgs.map((i) => "- " + i).join("\n")}\nThe first image is a contact sheet: 16 frames evenly spread over the whole loop, each labelled with its time. The second is the same sheet as a deuteranope sees it.${strip ? " The third shows each section change and the loop seam: one row per change, 7 frames 0.2 s apart around it, labelled with their times." : ""} A previous review, if any, is ${path.join(dir, "review-previous.md")}: say which of its findings are fixed. Judge as Dawid would, against the brief, lessons/ and ~/.claude/taste/dawid.md. End with a line that is exactly PASS or REVISE, after the findings.`;
     const out = execFileSync("claude", ["-p", prompt, "--agent", "animation-reviewer", "--model", o.model || "opus", "--allowedTools", "Read,Glob,Grep", "--add-dir", path.join(process.env.HOME, ".claude/taste")], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 24, timeout: 900000 });
     const f = path.join(dir, "review.md"); fs.writeFileSync(f, out);
     console.log(out.trim()); console.log("\n(saved to " + f + ")");
     if (!/\bPASS\s*$/.test(out.trim())) process.exitCode = 1;
+    } finally { fs.rmSync(path.join(dir, "review.pending"), { force: true }); }
+  },
+
+  async status([scene]) {
+    const dir = outDir(scene), src = path.join(ROOT, "scenes", scene);
+    const newest = Math.max(...fs.readdirSync(src).filter((f) => /\.(ts|json|md)$/.test(f)).map((f) => fs.statSync(path.join(src, f)).mtimeMs));
+    const pend = path.join(dir, "review.pending"), rev = path.join(dir, "review.md");
+    if (fs.existsSync(pend)) console.log(`review running since ${fs.readFileSync(pend, "utf8")}; log: ${path.join(dir, "review.log")}`);
+    if (fs.existsSync(rev)) {
+      const text = fs.readFileSync(rev, "utf8").trim(), m = fs.statSync(rev).mtimeMs;
+      console.log(`last review: ${/PASS\s*$/.test(text) ? "PASS" : "REVISE"} at ${new Date(m).toISOString()}, ${newest > m ? "the scene has changed since" : "the scene has not changed since"}; ${rev}`);
+    } else if (!fs.existsSync(pend)) console.log("no review yet");
+  },
+
+  async models(files) {
+    const [[w, h]] = size("480x360");
+    const dir = path.join(outDir("models"), "tiles"); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+    const abs = files.map((f) => path.resolve(f));
+    const srv = await serve(await build("models", abs));
+    const browser = await launch("swiftshader");
+    const page = await browser.newPage({ viewport: { width: w, height: h } });
+    page.on("pageerror", (e) => console.error("pageerror:", e.message));
+    for (let i = 0; i < abs.length; i++) {
+      await page.goto(`${srv.url}index.html?w=${w}&h=${h}&t=0&file=${encodeURIComponent(path.basename(abs[i]))}`);
+      await page.waitForFunction(() => window.__ready, null, { timeout: 60000 });
+      const sz = (await page.evaluate(() => __anim.stats())).size;
+      const raw = path.join(dir, `raw-${i}.png`); await page.screenshot({ path: raw });
+      const label = `${path.basename(abs[i], ".glb")}  ${sz.join(" x ")}`.replace(/[':]/g, "");
+      execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", raw, "-vf", `drawtext=text='${label}':x=8:y=8:fontsize=15:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=4`, path.join(dir, String(i).padStart(3, "0") + ".png")]);
+      fs.rmSync(raw);
+    }
+    await browser.close(); srv.close();
+    const cols = Math.min(4, abs.length), rows = Math.ceil(abs.length / cols);
+    const out = path.join(outDir("models"), `models-${Date.now()}.png`);
+    execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-framerate", "1", "-i", path.join(dir, "%03d.png"), "-vf", `tile=${cols}x${rows}:padding=4:color=black`, "-frames:v", "1", out]);
+    console.log(out);
+    if (o.q) { o.q = o.q; await commands.look([out]); }
   },
 
   async look(files) {

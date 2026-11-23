@@ -31,6 +31,8 @@ export interface SceneModule {
   LOOP: number;
   /** seconds per beat, if the scene keeps time to music */
   BEAT?: number;
+  /** start times of the sections after the first (seconds); `anim review` shows each change and the loop seam */
+  SECTIONS?: number[];
   /** the frame used for the still poster */
   POSTER_T?: number;
   /** fetch models and textures; base is the URL of the scene's assets/ folder */
