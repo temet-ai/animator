@@ -217,6 +217,16 @@ async function physicsReport(scene) {
     if (kind !== "prop" && maxAcc[0] > 15) bad.push(`${name} accelerates at ${maxAcc[0].toFixed(0)} g`);
     if (turns > 10 && against / turns > 0.3) bad.push(`${name} banks against its turns`);
   }
+  // shots (lib/weapons.ts probe "shots"): each must leave its shooter along the nose (or lead a
+  // target within 25 deg of the nose), and must stop at what it hits
+  const shots = await (async () => { const x = await open(scene, "swiftshader", 64, 36); const v = await x.page.evaluate(() => { __anim.render(0); return __anim.probe("shots"); }); await x.close(); return v; })();
+  if (shots === undefined || shots === null) lines.push(`shots: the scene has no "shots" probe (fire with lib/weapons.ts so shots can be checked)`);
+  else {
+    let off = 0, hits = 0; const offAt = [];
+    for (const sh of shots) { const a = Math.acos(Math.max(-1, Math.min(1, dot(sh.dir, sh.nose)))) * 180 / Math.PI; if (a > 25) { off++; if (offAt.length < 4) offAt.push(`${sh.shooter}@${sh.t0}s ${a.toFixed(0)} deg`); } if (sh.hit) hits++; }
+    lines.push(`shots: ${shots.length}, ${hits} hit something, ${off} fired more than 25 deg off the nose${offAt.length ? " (" + offAt.join(", ") + ")" : ""}`);
+    if (off) bad.push(`${off} shots fired off the nose`);
+  }
   // contact: any two actors closer than their radii
   const touches = new Map();
   for (const [t, A] of rows) for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) {
@@ -513,7 +523,7 @@ const commands = {
     const gateT = Array.from({ length: 6 }, () => +(rnd() * gs.meta.LOOP).toFixed(2)).sort((a, b) => a - b);
     const gate = []; for (const t of gateT) { const f = path.join(gdir, `frame-${t}.png`); fs.writeFileSync(f, await frame(gs.page, t)); gate.push(f); }
     await gs.close();
-    const common = `The scene is "${scene}". Its brief is ${brief}. A previous review, if any, is ${path.join(dir, "review-previous.md")}: say which of its findings in your area are fixed. The builder's notes, if any, are ${path.join(ROOT, "scenes", scene, "notes.md")}. Read each image with the Read tool.`;
+    const common = `The scene is "${scene}". Its brief is ${brief}. A previous review, if any, is ${path.join(dir, "review-previous.md")}: say which of its findings in your area are fixed. The builder's notes, if any, are ${path.join(ROOT, "scenes", scene, "notes.md")}. Dawid's own findings, if any, are ${path.join(ROOT, "scenes", scene, "dawid.md")}: for every item there that your evidence can show, say "Dawid N: fixed" or "Dawid N: not fixed" with the image and time, and every not-fixed item is a blocker. Read each image with the Read tool.`;
     const passes = {
       composition: { imgs: [sheet, sheet.replace(/\.png$/, "-deutan.png"), ...(strip ? [strip] : []), small], ask: `Your pass is COMPOSITION AND COLOUR: does each section show what the brief says; shots and framing; the hero readable and never hidden; the poster frame; colour per section and for a red-green colour-blind viewer. The images: a contact sheet of 16 frames over the loop; the same as a deuteranope sees it;${strip ? " each section change and the loop seam, 7 frames 0.2 s apart;" : ""} the poster frame at 390 px wide.` },
       look: { imgs: close, ask: `Your pass is RENDERING AND DETAIL, judged from close-ups cropped out of 1920x1080 frames: model detail and whether models look made or built from code shapes; materials and recolouring (no leftover stock colours); shading (toon ramp, rim light, outlines, specular), lighting direction and consistency, glow and bloom, transparency drawn wrongly (light through solids, sorting), aliasing and shimmering edges, texture blur, z-fighting, clipping through geometry, the 90s anime painted look.` },
