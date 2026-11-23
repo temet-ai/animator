@@ -245,7 +245,8 @@ type Mats = ReturnType<typeof materials>;
 
 /** where a ship's engines are and how they burn: the nozzle swatch (its colour after the repaint), how far from
  *  the tail (a share of the length) a nozzle may sit, which nozzles get a plume, and the colours */
-type Engine = { nozzle: string; rear: number; plume: "all" | "outer"; core: string; jet: string; glow: string; glowI: number };
+type Engine = { nozzle: string[]; vents?: string[]; rear: number; face: number; plume: "all" | "outer"; core: string; jet: string; glow: string; glowI: number };
+const VENT = 0.6, INTAKE = 0.55; // how far a lit vent and an intake go towards the nozzle glow (a nozzle is 1)
 const pixels = new WeakMap<object, ImageData>();
 function atlasPixels(map: THREE.Texture) {
   const img = map.image as CanvasImageSource & { width: number; height: number }; let d = pixels.get(img);
@@ -264,38 +265,52 @@ function shipFrom(src: THREE.Object3D, file: string, paint: Record<string, strin
   const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()), k = length / Math.max(size.x, size.z);
   const T = new THREE.Matrix4().makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
   const z0 = (box.min.z - c.z) * k, z1 = (box.max.z - c.z) * k; // nose, tail
-  const hex = parseInt(eng.nozzle.slice(1), 16), nc = [hex >> 16, (hex >> 8) & 255, hex & 255];
+  const rgb = (h: string) => { const x = parseInt(h.slice(1), 16); return [x >> 16, (x >> 8) & 255, x & 255]; }, ncs = eng.nozzle.map(rgb), vcs = (eng.vents ?? []).map(rgb);
+  const near = (d: ImageData, q: number, nc: number[]) => Math.abs(d.data[q] - nc[0]) <= 20 && Math.abs(d.data[q + 1] - nc[1]) <= 20 && Math.abs(d.data[q + 2] - nc[2]) <= 20;
   const hull: Hull = { ...look, span: [z0, z1], glow: eng.glow, glowI: eng.glowI };
   const g = new THREE.Group(); let tris = 0;
   // nozzle triangles, joined into openings where they share a corner
   const parent: number[] = [], find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  const tri: { a: number; ctr: THREE.Vector3; lo: THREE.Vector3; hi: THREE.Vector3; glow: Float32Array; i: number }[] = [], corner = new Map<string, number>();
+  const tri: { dir: number; a: number; ctr: THREE.Vector3; lo: THREE.Vector3; hi: THREE.Vector3; glow: Float32Array; i: number }[] = [], corner = new Map<string, number>();
   const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
   for (const p of ps) {
     p.g.applyMatrix4(T); smoothNormals(p.g); tris += p.g.attributes.position.count / 3; reg(p.g);
     const map = (p.m as THREE.MeshStandardMaterial).map ?? null; if (map) { map.anisotropy = 4; reg(map); }
-    const pos = p.g.attributes.position, uv = p.g.attributes.uv, glow = new Float32Array(pos.count);
+    const pos = p.g.attributes.position, nor = p.g.attributes.normal, uv = p.g.attributes.uv, glow = new Float32Array(pos.count);
     if (map && uv) {
       const d = atlasPixels(map);
       for (let i = 0; i < pos.count; i += 3) {
         const u = (uv.getX(i) + uv.getX(i + 1) + uv.getX(i + 2)) / 3, v = (uv.getY(i) + uv.getY(i + 1) + uv.getY(i + 2)) / 3;
         const px = Math.min(d.width - 1, Math.max(0, Math.floor((u - Math.floor(u)) * d.width))), py = Math.min(d.height - 1, Math.max(0, Math.floor((v - Math.floor(v)) * d.height))), q = (py * d.width + px) * 4;
-        if (Math.abs(d.data[q] - nc[0]) > 20 || Math.abs(d.data[q + 1] - nc[1]) > 20 || Math.abs(d.data[q + 2] - nc[2]) > 20) continue;
+        if (vcs.some((nc) => near(d, q, nc))) { glow[i] = glow[i + 1] = glow[i + 2] = VENT; continue; } // the ring banks on the pods: lit vents, never dark holes
+        if (!ncs.some((nc) => near(d, q, nc))) continue;
         va.fromBufferAttribute(pos, i); vb.fromBufferAttribute(pos, i + 1); vc.fromBufferAttribute(pos, i + 2);
-        const ctr = va.clone().add(vb).add(vc).divideScalar(3); if (ctr.z < z1 - eng.rear * (z1 - z0)) continue; // a cockpit or trim of the same colour, not an engine
+        const ctr = va.clone().add(vb).add(vc).divideScalar(3);         const fn = new THREE.Vector3(nor.getX(i) + nor.getX(i + 1) + nor.getX(i + 2), nor.getY(i) + nor.getY(i + 1) + nor.getY(i + 2), nor.getZ(i) + nor.getZ(i + 1) + nor.getZ(i + 2)).normalize();
+        const dir = fn.z >= eng.face ? 1 : fn.z <= -eng.face ? -1 : Math.abs(fn.x) >= eng.face ? 2 : 0; if (!dir) continue; // a nozzle opens backwards, an intake forwards, a vent to the side; the cockpit well (up) shares the colour
         glow[i] = glow[i + 1] = glow[i + 2] = 1;
         const id = tri.length; parent.push(id);
-        tri.push({ a: vb.clone().sub(va).cross(vc.clone().sub(va)).length() / 2, ctr, lo: va.clone().min(vb).min(vc), hi: va.clone().max(vb).max(vc), glow, i });
-        for (const w of [va, vb, vc]) { const key = w.x.toFixed(3) + "," + w.y.toFixed(3) + "," + w.z.toFixed(3); const j = corner.get(key); if (j === undefined) corner.set(key, id); else parent[find(id)] = find(j); }
+        tri.push({ dir, a: vb.clone().sub(va).cross(vc.clone().sub(va)).length() / 2, ctr, lo: va.clone().min(vb).min(vc), hi: va.clone().max(vb).max(vc), glow, i });
+        for (const w of [va, vb, vc]) { const key = dir + ":" + w.x.toFixed(3) + "," + w.y.toFixed(3) + "," + w.z.toFixed(3); const j = corner.get(key); if (j === undefined) corner.set(key, id); else parent[find(id)] = find(j); }
       }
     }
     p.g.setAttribute("glow", new THREE.BufferAttribute(glow, 1));
     g.add(new THREE.Mesh(p.g, M.cel({ map, rimTint, hull, smooth: 0.75 })), new THREE.Mesh(p.g, M.ink(2.4)));
   }
-  const groups = new Map<number, { a: number; lo: THREE.Vector3; hi: THREE.Vector3; tris: number[] }>();
-  tri.forEach((t, i) => { const r = find(i), s = groups.get(r); if (!s) groups.set(r, { a: t.a, lo: t.lo.clone(), hi: t.hi.clone(), tris: [i] }); else { s.a += t.a; s.lo.min(t.lo); s.hi.max(t.hi); s.tris.push(i); } });
-  const total = tri.reduce((s, t) => s + t.a, 0), halfW = (size.x * k) / 2;
-  const holes = [...groups.values()].filter((s) => s.a > total * 0.03).map((s) => ({ c: s.lo.clone().add(s.hi).multiplyScalar(0.5), sx: s.hi.x - s.lo.x, sy: s.hi.y - s.lo.y, mouth: s.hi.z, tris: s.tris }));
+  const groups = new Map<number, { dir: number; a: number; lo: THREE.Vector3; hi: THREE.Vector3; tris: number[] }>();
+  tri.forEach((t, i) => { const r = find(i), s = groups.get(r); if (!s) groups.set(r, { dir: t.dir, a: t.a, lo: t.lo.clone(), hi: t.hi.clone(), tris: [i] }); else { s.a += t.a; s.lo.min(t.lo); s.hi.max(t.hi); s.tris.push(i); } });
+  const total = tri.reduce((s, t) => s + (t.dir === 1 ? t.a : 0), 0), halfW = (size.x * k) / 2;
+  // an opening is a nozzle when it is big enough to see, not a sliver (a wing's trailing edge), and open behind:
+  // a ray from it backwards leaves the ship (the back wall of the cockpit well faces back too, but the hull is behind it)
+  const cels = g.children.filter((_, i) => i % 2 === 0), ray = new THREE.Raycaster();
+  const openBehind = (c: THREE.Vector3, z: number) => { ray.set(new THREE.Vector3(c.x, c.y, z + 0.03), new THREE.Vector3(0, 0, 1)); return ray.intersectObjects(cels, false).length === 0; };
+  const holes = [...groups.values()].filter((s) => s.dir === 1 && s.lo.z > z1 - eng.rear * (z1 - z0) && s.a > total * 0.03 && Math.min(s.hi.x - s.lo.x, s.hi.y - s.lo.y) > 0.15 && openBehind(s.lo.clone().add(s.hi).multiplyScalar(0.5), s.hi.z))
+    .map((s) => ({ c: s.lo.clone().add(s.hi).multiplyScalar(0.5), sx: s.hi.x - s.lo.x, sy: s.hi.y - s.lo.y, mouth: s.hi.z, tris: s.tris }));
+  // a face of the nozzle colour that faced back but is no nozzle keeps its paint
+  const inHole = new Set(holes.flatMap((h) => h.tris)); tri.forEach((t, j) => { if (!inHole.has(j)) t.glow[t.i] = t.glow[t.i + 1] = t.glow[t.i + 2] = 0; });
+  // the front of an engine pod (a forward face in line with a pod's nozzle, out on the wing) is its intake: lit from
+  // inside, so from ahead the pods read as engines, not as holes in the wing (Dawid 2)
+  const intakes = [...groups.values()].filter((s) => s.dir === -1 && holes.some((h) => Math.abs(h.c.x) > 0.15 * halfW && Math.abs((s.lo.x + s.hi.x) / 2 - h.c.x) < h.sx / 2 + 0.1 && (s.lo.y + s.hi.y) / 2 > h.c.y - h.sy / 2 - 0.1 && (s.lo.y + s.hi.y) / 2 < h.c.y + h.sy / 2 + 0.1));
+  for (const s of intakes) for (const j of s.tris) tri[j].glow[tri[j].i] = tri[j].glow[tri[j].i + 1] = tri[j].glow[tri[j].i + 2] = INTAKE;
   const burning = holes.filter((h) => eng.plume === "all" || Math.abs(h.c.x) > 0.12 * halfW);
   // an opening without a plume glows dimly (a lit intake), never white: bloom made the hero's tail one white disc
   for (const h of holes) if (!burning.includes(h)) for (const j of h.tris) tri[j].glow[tri[j].i] = tri[j].glow[tri[j].i + 1] = tri[j].glow[tri[j].i + 2] = 0.3;
@@ -309,12 +324,16 @@ function shipFrom(src: THREE.Object3D, file: string, paint: Record<string, strin
   const mouth = burning.reduce((m, h) => Math.max(m, h.mouth), -Infinity);
   const jet = new THREE.Group(); jet.name = "jet"; jet.position.z = isFinite(mouth) ? mouth : z1; g.add(jet); // motion.ts stretches this along z: the plumes grow back from the nozzles
   const coreMat = reg(new THREE.SpriteMaterial({ map: reg(glowTex()), color: hdr(eng.core, 1.0), ...additive }));
-  for (const h of burning) {
-    const w = Math.max(h.sx, 0.3), ht = Math.max(h.sy, 0.3), L = 4.5 * Math.sqrt(w * ht) + 1.6; // long enough to read from the side
+  // a nozzle inside a bigger one (a cone in its bell) shares that one's plume: no plume inside a plume
+  const inner = (h: (typeof holes)[0]) => burning.some((o) => o !== h && o.sx * o.sy > h.sx * h.sy && Math.abs(h.c.x - o.c.x) < o.sx / 2 && Math.abs(h.c.y - o.c.y) < o.sy / 2 && Math.abs(h.mouth - o.mouth) < 0.3);
+  for (const h of burning.filter((h) => !inner(h))) {
+    const w = Math.max(h.sx, 0.3), ht = Math.max(h.sy, 0.3), L = 2.6 * Math.sqrt(w * ht) + 1.2; // long enough to read from the side, short of a column (reviews: a blob as big as the hull)
     const m = new THREE.Mesh(cone, jetMat); m.position.set(h.c.x, h.c.y, h.mouth - jet.position.z - 0.02); m.scale.set(w * 0.95, ht * 0.95, L); jet.add(m);
-    const s = new THREE.Sprite(coreMat); s.position.set(h.c.x, h.c.y, h.mouth + 0.04); s.scale.setScalar(Math.max(w, ht) * 1.5); g.add(s); // a small hot spot at the mouth, not a disc over the tail
+    const s = new THREE.Sprite(coreMat); s.position.set(h.c.x, h.c.y, h.mouth + 0.04); s.scale.setScalar(Math.min(w, ht) * 1.1); g.add(s); // a small hot spot in the mouth, not a halo round the ship (closeups: a halo wider than the hull)
   }
   g.userData.nose = o.userData.nose; g.userData.triangles = tris; g.userData.size = size.clone().multiplyScalar(k).toArray().map((v) => +v.toFixed(2));
+  g.userData.groups = [...groups.values()].map((s) => ({ d: s.dir, a: +s.a.toFixed(3), lo: s.lo.toArray().map((v) => +v.toFixed(2)), hi: s.hi.toArray().map((v) => +v.toFixed(2)), k: s.tris.length }));
+  g.userData.intakes = intakes.map((s) => ({ lo: s.lo.toArray().map((v) => +v.toFixed(2)), hi: s.hi.toArray().map((v) => +v.toFixed(2)) }));
   g.userData.nozzles = holes.map((h) => ({ at: h.c.toArray().map((v) => +v.toFixed(2)), w: +h.sx.toFixed(2), h: +h.sy.toFixed(2), mouth: +h.mouth.toFixed(2), plume: burning.includes(h) }));
   return g;
 }
@@ -431,8 +450,8 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
   // ---- ships: library models, repainted, noses to -z ---------------------------------------------
   // the engines: the hero's are the blue-lined openings in its tail (#222222 before the repaint), the outer two with plumes;
   // the pursuers' are the gold ring banks on their pods (#747474)
-  const hero = shipFrom(assets.ships.hero, SHIP_FILES.hero, HERO_PAINT, 8, { nozzle: "#7fb4ff", rear: 0.45, plume: "outer", core: "#9cc8ff", jet: "#5a9cff", glow: "#5aa0ff", glowI: 1.7 }, { kind: 1, decal: "#4f8fff", porthole: "#ffe2a8" }, M, reg); scene.add(hero);
-  const pursuerBase = shipFrom(assets.ships.pursuer, SHIP_FILES.pursuer, PURSUER_PAINT, 8, { nozzle: "#ffd27a", rear: 0.8, plume: "all", core: "#ffc26a", jet: "#ffa030", glow: "#ffb040", glowI: 1.8 }, { kind: 2, decal: "#ffb347", porthole: "#ffd27a" }, M, reg, "#ffb347"); // an amber rim: no blue on the pursuers
+  const hero = shipFrom(assets.ships.hero, SHIP_FILES.hero, HERO_PAINT, 8, { nozzle: ["#7fb4ff"], rear: 0.45, face: 0.5, plume: "all", core: "#9cc8ff", jet: "#5a9cff", glow: "#5aa0ff", glowI: 1.7 }, { kind: 1, decal: "#4f8fff", porthole: "#ffe2a8" }, M, reg); scene.add(hero);
+  const pursuerBase = shipFrom(assets.ships.pursuer, SHIP_FILES.pursuer, PURSUER_PAINT, 8, { nozzle: ["#3a3430"], vents: ["#ffd27a"], rear: 0.8, face: 0.6, plume: "all", core: "#ffc26a", jet: "#ffa030", glow: "#ffb040", glowI: 1.8 }, { kind: 2, decal: "#ffb347", porthole: "#ffd27a" }, M, reg, "#ffb347"); // an amber rim: no blue on the pursuers
   const pursuers = [0, 1, 2].map(() => { const s = pursuerBase.clone(); s.scale.setScalar(1.5); scene.add(s); return s; });
   const tracers = new THREE.InstancedMesh(reg(new THREE.BoxGeometry(0.14, 0.14, 5)), reg(new THREE.MeshBasicMaterial({ color: hdr("#ffb347", 2.2), fog: false })), 6); tracers.frustumCulled = false; scene.add(tracers);
 
