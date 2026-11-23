@@ -1,0 +1,7 @@
+{"questions": [
+  {"id": "black", "q": "why did the stage cover go black on the desktop and how do I check for that now?", "expect": ["multisampl", "gpucheck"]},
+  {"id": "stride", "q": "how do I stop a walk clip's feet sliding when the figure moves along a path at the beat?", "expect": ["timeScale|time ?scale", "stride"]},
+  {"id": "stairs", "q": "walkers leave the stairs a step early and jerk; what was the fix?", "expect": ["tread", "ramp|slope"]},
+  {"id": "sheet", "q": "which command shows the whole loop of a scene in one image?", "expect": ["sheet"]},
+  {"id": "models", "q": "where did the stage cover's people come from and what licence are they?", "expect": ["Quaternius", "CC0"]}
+]}

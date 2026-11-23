@@ -1,0 +1,16 @@
+name = "animator"
+version = "0.1.0"
+says = "making and checking real-time three.js animations in the animator repo: what went wrong before and the check that catches it (black frames on the GPU, figures that read as boxes, IK postures, feet sliding, stairs, moves that never change, one light colour), how to fit a walk clip to a beat, the scene contract, which anim command does a job (stills, recordings, contact sheets, GPU comparison, frame times, probes, colour-blind images), where models and clips come from and their licences, what outside tools and techniques were found and their verdicts, a scene's brief and what is still open on it; and running those checks on a scene"
+keywords = ["animator", "animation", "three\\.?js", "contact sheet", "gpucheck", "anim (shoot|rec|sheet|probe|perf)", "walk cycle", "foot ?(slide|sliding|plant)", "stage cover", "rigged", "glb", "skinned", "toon", "bloom", "quaternius"]
+route_hint = "making, checking or fixing a three.js animation, its lessons, its tools and its scenes is animator; a HyperFrames video (HTML rendered to video) is hyperframes; how a web page looks in a browser in general is browser; the temet.ai site code is code; what a past session did is sessions or mike"
+cite = "`path:line` in the animator repo (lessons/black-frame-on-nvidia.md:8), and for a check the command run and the output file"
+instructions = "instructions.md"
+acts = ["running tools/anim.mjs commands that write images and video into .anim/", "editing files in the animator repo"]
+requires = ["node", "ffmpeg"]
+
+[[sources]]
+kind = "folder"
+name = "animator"
+path = "~/projects/temet/animator"
+about = "the animator repo: AGENTS.md, lessons/, docs/, scenes/<name>/ (scene code, brief.md, scene.json, assets), lib/contract.ts, tools/anim.mjs"
+exclude = ["node_modules/**", ".anim/**", ".git/**", "*.glb", "*.mp4", "*.png", "*.webp", ".env*"]
