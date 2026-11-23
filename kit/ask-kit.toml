@@ -8,10 +8,15 @@ instructions = "instructions.md"
 acts = ["running tools/anim.mjs commands, which write images and video into .anim/ and run the claude CLI for reviews", "editing and creating files in the animator repo (scenes, briefs, assets copied from library/)"]
 requires = ["node", "ffmpeg", "claude"]
 
+[[settings]]
+key = "ANIMATOR_DIR"
+about = "the animator repo, or one lane's worktree of it (tools/lanes.sh sets this per lane)"
+default = "~/projects/temet/animator"
+
 [[sources]]
 kind = "folder"
 name = "animator"
-path = "~/projects/temet/animator"
+path = "${ANIMATOR_DIR}"
 about = "the animator repo: AGENTS.md, lessons/, docs/, scenes/<name>/ (scene code, brief.md, scene.json, assets), lib/contract.ts, tools/anim.mjs"
 exclude = ["node_modules/**", ".anim/*/out/*.frames/**", ".git/**", ".env*"]
 
