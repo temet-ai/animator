@@ -26,11 +26,19 @@ const HELP = `anim <command> [scene] [options]
   motion <scene>                pass/fail foot checks over the loop: planted feet slide, sink or float
                                 (needs probe "feet": [[group, [x,y,z,ground], [x,y,z,ground]], ...])
                                 --fps 30 --slide 0.03 --gap 0.03 --from --to
+  physics <scene>               motion that breaks physics: speed and acceleration (g), teleports, banking against the
+                                turn, actors touching, the camera inside an actor or jerking; needs probes
+                                "actors" and "camera" (lib/probes.ts)
+  timing <scene>                shot lengths, cuts, and how long the screen is blank or washed out, per section
+  closeups <scene> [-t ...]     each actor cropped from a 1920x1080 frame, for judging model and shading detail
+  strip <scene> --at T          a filmstrip, 8 frames over 1 s from T (--secs, --fps), for judging motion
   probe <scene> <name>          print scene probe values          --from 0 --to 4 --step 0.04
   page <url>                    screenshot a real page            -s 1440x900,390x844 --gpu --reduced --nogl --wait 1500
   cvd <png...>                  red-green colour-blind versions (deutan, protan) beside each image
   sync <scene> [--to DIR]       copy the scene's files to where it is used (scene.json "live")
-  review <scene> [--bg]         the animation-reviewer agent judges the sheet, the transition strips (and its colour-blind versions) against
+  review <scene> [--bg]         three reviewers at once: composition and colour (sheet, colour-blind, transitions,
+                                phone), rendering and detail (close-ups), motion, physics and timing (filmstrips plus
+                                anim physics and anim timing); PASS only when all three pass. Judged against
                                 the brief and lessons; prints PASS or REVISE with findings; exit 1 on REVISE
                                 --model opus  --extra img.png,img2.png
   models <glb...>               one labelled image of the models side by side, each turned three-quarters, with a 1 m grid
@@ -48,7 +56,7 @@ const { values: o, positionals: [cmd, ...pos] } = parseArgs({
     gpu: { type: "boolean" }, small: { type: "boolean" }, view: { type: "string" },
     from: { type: "string" }, to: { type: "string" }, secs: { type: "string" }, fps: { type: "string" },
     n: { type: "string" }, slide: { type: "string" }, gap: { type: "string" }, step: { type: "string" }, throttle: { type: "string" },
-    to: { type: "string" }, bg: { type: "boolean" }, model: { type: "string" }, extra: { type: "string" }, q: { type: "string", short: "q" }, reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
+    to: { type: "string" }, bg: { type: "boolean" }, model: { type: "string" }, extra: { type: "string" }, q: { type: "string", short: "q" }, at: { type: "string" }, pass: { type: "string" }, qs: { type: "string" }, reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
   },
 });
 
@@ -100,6 +108,7 @@ async function open(scene, kind, w, h, extra = "") {
   page.on("pageerror", (e) => console.error("pageerror:", e.message));
   page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") console.error(`console.${m.type()}:`, m.text().slice(0, 300)); });
   const q = new URLSearchParams({ w, h }); if (o.small) q.set("small", ""); if (o.view) q.set("view", o.view);
+  if (o.qs) for (const [k, v] of new URLSearchParams(o.qs)) q.set(k, v);
   await page.goto(srv.url + "index.html?" + q + extra);
   await page.waitForFunction(() => window.__ready, null, { timeout: 60000 });
   const meta = await page.evaluate(() => ({ LOOP: __anim.LOOP, BEAT: __anim.BEAT, SECTIONS: __anim.SECTIONS, POSTER_T: __anim.POSTER_T, renderer: __anim.renderer() }));
@@ -141,6 +150,114 @@ async function transitions(scene, dir) {
   const out = path.join(dir, `${scene}-transitions.png`);
   execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-framerate", "1", "-i", path.join(tdir, "%03d.png"), "-vf", `tile=7x${cuts.length}:padding=3:color=black`, "-frames:v", "1", out]);
   return out;
+}
+
+
+/** sweep probes over the loop in one page call: [[t, {actors, camera}], ...] */
+async function sweep(scene, fps) {
+  const s = await open(scene, "swiftshader", 64, 36);
+  const rows = await s.page.evaluate(([fps]) => {
+    const out = []; for (let t = 0; t < __anim.LOOP; t += 1 / fps) { __anim.render(t); out.push([t, __anim.probe("actors"), __anim.probe("camera")]); } return out;
+  }, [fps]);
+  await s.close();
+  return { rows, meta: s.meta };
+}
+const sub = (a, b) => a.map((v, i) => v - b[i]), len = (a) => Math.hypot(...a);
+const rotate = (q, v) => { const [x, y, z, w] = q, [a, b, c] = v; const ix = w * a + y * c - z * b, iy = w * b + z * a - x * c, iz = w * c + x * b - y * a, iw = -x * a - y * b - z * c;
+  return [ix * w + iw * -x + iy * -z - iz * -y, iy * w + iw * -y + iz * -x - ix * -z, iz * w + iw * -z + ix * -y - iy * -x]; };
+const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const sectionOf = (t, meta) => { const c = [0, ...(meta.SECTIONS ?? [])]; let k = 0; for (let i = 0; i < c.length; i++) if (t >= c[i]) k = i; return k; };
+
+async function physicsReport(scene) {
+  const fps = 30, { rows, meta } = await sweep(scene, fps), lines = [], bad = [];
+  if (!rows[0][1] || !rows[0][2]) return { text: `scene ${scene} has no "actors" and "camera" probes; add them with lib/probes.ts. Without them motion cannot be measured.`, bad: ["no probes"] };
+  const names = rows[0][1].map((a) => a.name);
+  for (const name of names) {
+    const tr = rows.map(([t, A]) => ({ t, a: A.find((x) => x.name === name) })).filter((r) => r.a);
+    if (tr.length < 5) continue;
+    const kind = tr[0].a.kind, dt = 1 / fps;
+    const vel = tr.slice(1).map((r, i) => sub(r.a.pos, tr[i].a.pos).map((d) => d / dt));
+    const speeds = vel.map(len), med = [...speeds].sort((a, b) => a - b)[speeds.length >> 1] || 0;
+    const jumps = speeds.map((v, i) => [v, tr[i + 1].t]).filter(([v]) => med > 0.1 && v > 6 * med && v > 20);
+    const acc = vel.slice(1).map((v, i) => len(sub(v, vel[i])) / dt / 9.81);
+    const accOk = acc.map((g, i) => [g, tr[i + 2].t]).filter(([g]) => g < 40);   // jumps above are teleports, counted apart
+    const maxAcc = accOk.reduce((m, x) => (x[0] > m[0] ? x : m), [0, 0]);
+    // banking: a craft turning left should roll left. Compare roll with the sideways acceleration.
+    let against = 0, turns = 0;
+    if (kind !== "prop") for (let i = 1; i < vel.length; i++) {
+      const v0 = vel[i], sp = len(v0); if (sp < 2) continue;
+      const a = sub(vel[i], vel[i - 1]).map((d) => d / dt), fwd = v0.map((c) => c / sp);
+      const side = cross([0, 1, 0], fwd), lat = dot(a, side); if (Math.abs(lat) < 3) continue;
+      const up = rotate(tr[i + 1].a.quat, [0, 1, 0]), roll = dot(up, side);
+      turns++; if (Math.sign(roll) === Math.sign(lat) && Math.abs(roll) > 0.05) against++;
+    }
+    const l = `${name} (${kind}): speed median ${med.toFixed(1)} m/s, max ${Math.max(...speeds).toFixed(1)}; max acceleration ${maxAcc[0].toFixed(1)} g at ${maxAcc[1].toFixed(2)}s; teleports ${jumps.length}${jumps.length ? " at " + jumps.slice(0, 5).map((j) => j[1].toFixed(2) + "s").join(", ") : ""}${turns ? `; banks against the turn in ${against} of ${turns} turning frames` : kind !== "prop" ? "; never turns hard enough to bank" : ""}`;
+    lines.push(l);
+    if (jumps.length && kind !== "prop") bad.push(`${name} teleports`);
+    if (kind !== "prop" && maxAcc[0] > 15) bad.push(`${name} accelerates at ${maxAcc[0].toFixed(0)} g`);
+    if (turns > 10 && against / turns > 0.3) bad.push(`${name} banks against its turns`);
+  }
+  // contact: any two actors closer than their radii
+  const touches = new Map();
+  for (const [t, A] of rows) for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) {
+    const d = len(sub(A[i].pos, A[j].pos)) - A[i].radius - A[j].radius;
+    if (d < 0 && (A[i].kind !== "prop" || A[j].kind !== "prop")) { const k = `${A[i].name} + ${A[j].name}`; const e = touches.get(k) ?? { n: 0, t: [], worst: 0 }; e.n++; if (e.t.length < 4) e.t.push(t.toFixed(2)); e.worst = Math.min(e.worst, d); touches.set(k, e); }
+  }
+  for (const [k, e] of touches) { lines.push(`TOUCH ${k}: ${e.n} frames (${(e.n / fps).toFixed(1)} s), overlap up to ${(-e.worst).toFixed(1)} m, at ${e.t.join(", ")}s`); if (/hero|opponent/.test(k) || e.n > 3) bad.push(`${k} touch`); }
+  // camera: inside an actor, jerk spikes inside a shot
+  const cam = rows.map(([t, A, c]) => ({ t, c, A }));
+  let inside = []; for (const { t, c, A } of cam) for (const a of A) if (len(sub(c.pos, a.pos)) < a.radius * 0.9) inside.push(`${a.name} at ${t.toFixed(2)}s`);
+  if (inside.length) { lines.push(`CAMERA INSIDE ${inside.length} frames: ${inside.slice(0, 6).join(", ")}`); bad.push("camera inside an actor"); }
+  const cv = cam.slice(1).map((r, i) => (r.c.shot === cam[i].c.shot ? sub(r.c.pos, cam[i].c.pos).map((d) => d * fps) : null));
+  let jerks = 0, jt = [];
+  for (let i = 2; i < cv.length; i++) if (cv[i] && cv[i - 1] && cv[i - 2]) { const j = len(sub(sub(cv[i], cv[i - 1]), sub(cv[i - 1], cv[i - 2]))) * fps * fps; if (j > 400) { jerks++; if (jt.length < 5) jt.push(cam[i].t.toFixed(2)); } }
+  lines.push(`camera: ${jerks} jerky frames inside shots${jt.length ? " at " + jt.join(", ") + "s" : ""}`);
+  if (jerks > 6) bad.push("camera jerks");
+  return { text: lines.join("\n"), bad };
+}
+
+async function timingReport(scene) {
+  const fps = 15, s = await open(scene, "swiftshader", 160, 90);
+  const meta = s.meta, frames = [];
+  for (let t = 0; t < meta.LOOP; t += 1 / fps) {
+    const png = PNG.sync.read(await frame(s.page, t));
+    let sum = 0, sq = 0; const n = png.data.length / 4;
+    for (let i = 0; i < png.data.length; i += 4) { const y = (0.2126 * png.data[i] + 0.7152 * png.data[i + 1] + 0.0722 * png.data[i + 2]) / 255; sum += y; sq += y * y; }
+    const mean = sum / n, sd = Math.sqrt(Math.max(0, sq / n - mean * mean));
+    const cam = await s.page.evaluate(() => __anim.probe("camera"));
+    frames.push({ t, mean, sd, data: png.data, shot: cam?.shot ?? null });
+  }
+  await s.close();
+  const lines = [], bad = [];
+  // blank: almost one flat tone (a flash, a fade or black)
+  const blank = frames.filter((f) => f.sd < 0.012 || f.mean > 0.85 || f.mean < 0.02);
+  const runs = []; let cur = null;
+  for (const f of frames) { const b = blank.includes(f); if (b && !cur) cur = { a: f.t, b: f.t }; else if (b) cur.b = f.t; else if (cur) { runs.push(cur); cur = null; } }
+  if (cur) runs.push(cur);
+  const blankS = blank.length / fps;
+  lines.push(`blank or washed-out screen: ${blankS.toFixed(2)} s of ${meta.LOOP} s (${((blankS / meta.LOOP) * 100).toFixed(1)}%)${runs.length ? ", in runs " + runs.map((r) => `${r.a.toFixed(2)}-${(r.b + 1 / fps).toFixed(2)}s`).join(", ") : ""}`);
+  if (blankS / meta.LOOP > 0.05) bad.push("over 5% of the loop is blank");
+  for (const r of runs) if (r.b + 1 / fps - r.a > 0.35) bad.push(`blank for ${(r.b + 1 / fps - r.a).toFixed(2)} s at ${r.a.toFixed(2)}s`);
+  // shots: from the camera probe's shot names when given, else from big frame changes
+  const cuts = [0];
+  for (let i = 1; i < frames.length; i++) {
+    let cut = false;
+    if (frames[i].shot !== null && frames[i - 1].shot !== null) cut = frames[i].shot !== frames[i - 1].shot;
+    else { let d = 0; const A = frames[i].data, B = frames[i - 1].data; for (let k = 0; k < A.length; k += 4) d += Math.abs(A[k] - B[k]) + Math.abs(A[k + 1] - B[k + 1]) + Math.abs(A[k + 2] - B[k + 2]); cut = d / (A.length / 4) / 765 > 0.25; }
+    if (cut) cuts.push(frames[i].t);
+  }
+  cuts.push(meta.LOOP);
+  const shots = cuts.slice(1).map((c, i) => ({ a: cuts[i], len: c - cuts[i] }));
+  const by = {};
+  for (const sh of shots) (by[sectionOf(sh.a, meta)] ??= []).push(sh.len);
+  for (const [k, L] of Object.entries(by)) {
+    const long = Math.max(...L);
+    lines.push(`section ${+k + 1}: ${L.length} shots, lengths ${L.map((x) => x.toFixed(1)).join(" ")} s`);
+    if (long > 5) bad.push(`section ${+k + 1} holds one shot for ${long.toFixed(1)} s`);
+  }
+  if (frames[0].shot === null) lines.push(`(no "camera" probe with shot names: shots were found from frame changes, which miss moves inside one shot)`);
+  return { text: lines.join("\n"), bad };
 }
 
 const commands = {
@@ -253,6 +370,46 @@ const commands = {
     if (failed) process.exitCode = 1;
   },
 
+
+  async physics([scene]) { const r = await physicsReport(scene); console.log(r.text); console.log(r.bad.length ? "FAIL: " + r.bad.join("; ") : "ok"); if (r.bad.length) process.exitCode = 1; },
+
+  async timing([scene]) { const r = await timingReport(scene); console.log(r.text); console.log(r.bad.length ? "FAIL: " + r.bad.join("; ") : "ok"); if (r.bad.length) process.exitCode = 1; },
+
+  async closeups([scene]) {
+    const [W2, H2] = [1920, 1080], s = await open(scene, "swiftshader", W2, H2), meta = s.meta;
+    const ts = times() ?? [meta.POSTER_T, ...[0, ...(meta.SECTIONS ?? [])].map((c, i, a) => +((c + (a[i + 1] ?? meta.LOOP)) / 2).toFixed(2))];
+    const dir = path.join(outDir(scene), "closeups"); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir);
+    const made = [];
+    for (const t of ts) {
+      const full = path.join(dir, `full-${t}.png`); fs.writeFileSync(full, await frame(s.page, t));
+      const A = (await s.page.evaluate(() => __anim.probe("actors"))) ?? [];
+      const seen = A.filter((a) => a.kind !== "prop" && a.rect).slice(0, 4);
+      for (const a of seen) {
+        let [x0, y0, x1, y1] = a.rect; const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, half = Math.max(x1 - x0, (y1 - y0) * 16 / 9, 0.08) * 0.7;
+        const w = Math.round(Math.min(1, half * 2) * W2), h = Math.round(w * 9 / 16), x = Math.round(Math.min(W2 - w, Math.max(0, cx * W2 - w / 2))), y = Math.round(Math.min(H2 - h, Math.max(0, cy * H2 - h / 2)));
+        const out = path.join(dir, `${a.name}-${t}.png`);
+        execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", full, "-vf", `crop=${w - (w % 2)}:${h - (h % 2)}:${x}:${y},scale=960:-2,drawtext=text='${a.name} ${t}s':x=6:y=6:fontsize=18:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=3`, out]);
+        made.push(out);
+      }
+      if (!seen.length) made.push(full);
+    }
+    await s.close();
+    console.log(made.join("\n"));
+    return made;
+  },
+
+  async strip([scene]) {
+    const at = num(o.at, 0), secs = num(o.secs, 1), fps = num(o.fps, 8), s = await open(scene, "swiftshader", 480, 270);
+    const dir = path.join(outDir(scene), `strip-${at}`); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir);
+    const n = Math.round(secs * fps);
+    for (let i = 0; i < n; i++) { const t = +(at + i / fps).toFixed(3), raw = path.join(dir, "raw.png"); fs.writeFileSync(raw, await frame(s.page, t));
+      execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", raw, "-vf", `drawtext=text='${t.toFixed(2)}s':x=6:y=6:fontsize=16:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=3`, path.join(dir, String(i).padStart(3, "0") + ".png")]); }
+    await s.close();
+    const out = path.join(outDir(scene), `${scene}-strip-${at}.png`);
+    execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-framerate", "1", "-i", path.join(dir, "%03d.png"), "-vf", `tile=4x${Math.ceil(n / 4)}:padding=3:color=black`, "-frames:v", "1", out]);
+    console.log(out); return out;
+  },
+
   async probe([scene, name]) {
     const s = await open(scene, "swiftshader", 320, 180);
     const from = num(o.from, 0), to = num(o.to, null) ?? s.meta.LOOP, step = num(o.step, 0.04);
@@ -323,13 +480,36 @@ const commands = {
     await commands.cvd([sheet]);
     const ph = await open(scene, "swiftshader", 390, 220, ""), small = path.join(dir, `${scene}-390-poster.png`);
     fs.writeFileSync(small, await frame(ph.page, ph.meta.POSTER_T)); await ph.close();
-    const imgs = [sheet, sheet.replace(/\.png$/, "-deutan.png"), ...(strip ? [strip] : []), small, ...(o.extra ? o.extra.split(",").map((p) => path.resolve(p)) : [])];
     const brief = path.join(ROOT, "scenes", scene, "brief.md");
-    const prompt = `Review the animation scene "${scene}". Its brief is ${brief}. Images (read each one with the Read tool):\n${imgs.map((i) => "- " + i).join("\n")}\nThe first image is a contact sheet: 16 frames evenly spread over the whole loop, each labelled with its time. The second is the same sheet as a deuteranope sees it.${strip ? " The third shows each section change and the loop seam: one row per change, 7 frames 0.2 s apart around it, labelled with their times." : ""} Then the poster frame at 390 px wide, as on a phone. A previous review, if any, is ${path.join(dir, "review-previous.md")}: say which of its findings are fixed. The builder's notes for this round, if any, are ${path.join(ROOT, "scenes", scene, "notes.md")}: read them, including any disputed findings. Judge as Dawid would, against the brief, lessons/ and ~/.claude/taste/dawid.md. End with a line that is exactly PASS or REVISE, after the findings.`;
-    const out = execFileSync("claude", ["-p", prompt, "--agent", "animation-reviewer", "--model", o.model || "opus", "--allowedTools", "Read,Glob,Grep", "--add-dir", path.join(process.env.HOME, ".claude/taste")], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 24, timeout: 900000 });
+    // evidence for the other passes
+    const close = await commands.closeups([scene]);
+    const meta = (await (async () => { const x = await open(scene, "swiftshader", 64, 36); await x.close(); return x.meta; })());
+    const mids = [0, ...(meta.SECTIONS ?? [])].map((c, i, arr) => +((c + (arr[i + 1] ?? meta.LOOP)) / 2 - 0.5).toFixed(2));
+    const strips = []; for (const at of mids) { o.at = String(at); o.secs = "1"; o.fps = "8"; strips.push(await commands.strip([scene])); }
+    const phys = await physicsReport(scene), tim = await timingReport(scene);
+    const measured = `Measured by anim physics:\n${phys.text}\n${phys.bad.length ? "FAILED: " + phys.bad.join("; ") : "physics checks passed"}\n\nMeasured by anim timing:\n${tim.text}\n${tim.bad.length ? "FAILED: " + tim.bad.join("; ") : "timing checks passed"}`;
+    fs.writeFileSync(path.join(dir, "measured.txt"), measured);
+    const common = `The scene is "${scene}". Its brief is ${brief}. A previous review, if any, is ${path.join(dir, "review-previous.md")}: say which of its findings in your area are fixed. The builder's notes, if any, are ${path.join(ROOT, "scenes", scene, "notes.md")}. Read each image with the Read tool.`;
+    const passes = {
+      composition: { imgs: [sheet, sheet.replace(/\.png$/, "-deutan.png"), ...(strip ? [strip] : []), small], ask: `Your pass is COMPOSITION AND COLOUR: does each section show what the brief says; shots and framing; the hero readable and never hidden; the poster frame; colour per section and for a red-green colour-blind viewer. The images: a contact sheet of 16 frames over the loop; the same as a deuteranope sees it;${strip ? " each section change and the loop seam, 7 frames 0.2 s apart;" : ""} the poster frame at 390 px wide.` },
+      look: { imgs: close, ask: `Your pass is RENDERING AND DETAIL, judged from close-ups cropped out of 1920x1080 frames: model detail and whether models look made or built from code shapes; materials and recolouring (no leftover stock colours); shading (toon ramp, rim light, outlines, specular), lighting direction and consistency, glow and bloom, transparency drawn wrongly (light through solids, sorting), aliasing and shimmering edges, texture blur, z-fighting, clipping through geometry, the 90s anime painted look.` },
+      motion: { imgs: strips, ask: `Your pass is MOTION, PHYSICS AND TIMING. Images: one filmstrip per section, 8 frames over 1 s, labelled with times. Judge weight and inertia, banking into turns, ease in and out, anticipation and follow-through, secondary motion (engine flicker, debris, parallax), how speed is conveyed, and whether camera moves feel motivated. Then judge these measurements, which are facts, not opinions:\n${measured}\nEvery FAILED measurement is at least a major finding unless the brief explains it.` },
+    };
+    const { spawn } = await import("node:child_process");
+    const run = (name, p) => new Promise((res) => {
+      const prompt = `${common}\n${p.ask}\nImages:\n${p.imgs.map((i) => "- " + i).join("\n")}\nReport only findings in your pass.`;
+      const c = spawn("claude", ["-p", prompt, "--agent", "animation-reviewer", "--model", o.model || "opus", "--allowedTools", "Read,Glob,Grep", "--add-dir", path.join(process.env.HOME, ".claude/taste")], { cwd: ROOT });
+      let out = ""; c.stdout.on("data", (d) => (out += d)); c.stderr.on("data", () => {});
+      const timer = setTimeout(() => c.kill(), 900000);
+      c.on("close", () => { clearTimeout(timer); res([name, out.trim() || "(the reviewer gave no answer)\nREVISE"]); });
+    });
+    const results = await Promise.all(Object.entries(passes).map(([n, p]) => run(n, p)));
+    const verdicts = results.map(([n, t]) => [n, /\bPASS\s*$/.test(t) ? "PASS" : "REVISE"]);
+    const all = verdicts.every(([, v]) => v === "PASS") ? "PASS" : "REVISE";
+    const out = results.map(([n, t]) => `## ${n} pass\n\n${t}`).join("\n\n") + `\n\n## Verdict\n\n${verdicts.map(([n, v]) => `${n}: ${v}`).join(", ")}\n\n${all}\n`;
     const f = path.join(dir, "review.md"); fs.writeFileSync(f, out);
     console.log(out.trim()); console.log("\n(saved to " + f + ")");
-    if (!/\bPASS\s*$/.test(out.trim())) process.exitCode = 1;
+    if (all !== "PASS") process.exitCode = 1;
     } finally { fs.rmSync(path.join(dir, "review.pending"), { force: true }); }
   },
 

@@ -48,6 +48,32 @@ check can test belongs in `tools/anim.mjs` too.
 - **Give speed several cues at once:** streaks, parallax, motion of the near layer, engine glow,
   and the camera lagging the hero.
 
+## Motion and physics
+
+Checked by `anim physics`; the review fails on what it flags.
+
+- **Craft have mass.** Accelerate and turn over at least 0.3 s. Keep acceleration under about
+  15 g, and never jump from place to place (a teleport) inside a shot.
+- **Bank into turns.** Roll towards the inside of the turn, in proportion to how hard it turns,
+  with roll leading the turn slightly. A craft flying straight still drifts and wobbles a little.
+- **Things don't pass through each other.** Near misses keep a gap. A hit needs a reaction:
+  a flash, debris, a shake.
+- **The camera has mass too.** It is never inside anything. It moves smoothly within a shot (no
+  jerk), and cuts between shots are clean.
+- **Secondary motion makes it feel alive:** engine flicker, debris tumbling at its own rates,
+  parallax in the background, light sweeping over hulls as they turn.
+
+## Rendering and detail
+
+Judged from `anim closeups`.
+
+- Every model has its stock colours replaced, and nothing still looks like a placeholder.
+- One key light direction per section, a rim light separating the hero from the background,
+  and soft fill. Emissive parts glow; bloom only on what emits.
+- The toon ramp and outlines give the 90s anime look. Outline width stays steady with distance.
+- Transparent things (rings, glows, flashes) sort correctly: nothing shows through a solid.
+- No shimmering edges, z-fighting or stretched textures.
+
 ## Colour and look
 
 - **Each section has its own palette,** and the hero's colour stays the same through all of them.

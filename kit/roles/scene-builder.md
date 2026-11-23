@@ -13,7 +13,18 @@ it already:
   `recolorMaterials(root, {window: "#ffd27a"})` sets colours by material name (Kenney).
 - `node tools/anim.mjs models <glb...> -q "..."`: a model looks at candidate models and answers.
 - `node tools/anim.mjs look <png> -q "..."`: a model looks at any frame and answers.
+- `node tools/anim.mjs physics <scene>`: speed, g-force, teleports, banking against the turn,
+  actors touching, the camera inside something, camera jerk. It needs the scene's
+  `probe("actors")` and `probe("camera")`, which `lib/probes.ts` writes for you. Give the camera
+  probe the name of the current shot, so cuts are known.
+- `node tools/anim.mjs timing <scene>`: shot lengths per section, cuts, and blank or washed-out
+  seconds.
+- `node tools/anim.mjs closeups <scene>`: each actor cropped from a 1920x1080 frame.
+- `node tools/anim.mjs strip <scene> --at T`: 8 frames over 1 s, to see motion.
 - `node tools/anim.mjs shoot/sheet/probe/motion/gpucheck/perf`: frames and numbers.
+
+Run `physics` and `timing` yourself after every change to motion or the camera. They take
+seconds, and the review fails on what they flag.
 
 If you still write a workaround, say so in your answer and name the tool that was missing.
 
@@ -61,7 +72,7 @@ for every fix.
    person. Copy each into `scenes/<scene>/assets/` (shrink with `tools/assets/strip.mjs` when it
    has clips or is over 200 KB), and list it in `scenes/<scene>/assets/LICENSE.md`. Build from code
    only what no model is: light, streaks, particles, rings, ground grids, sky.
-4. Build to `lib/contract.ts`: `render(t)` from t alone, with randomness seeded at create.
+4. Build to `lib/contract.ts`, with the `actors` and `camera` probes from `lib/probes.ts`: `render(t)` from t alone, with randomness seeded at create.
    `POSTER_T` must be a strong frame with the hero in it, never a flash. Add a `scene.json`.
    Export `SECTIONS` (the start times of the sections after the first), so the review shows
    each change.
