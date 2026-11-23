@@ -30,6 +30,10 @@ const HELP = `anim <command> [scene] [options]
   page <url>                    screenshot a real page            -s 1440x900,390x844 --gpu --reduced --nogl --wait 1500
   cvd <png...>                  red-green colour-blind versions (deutan, protan) beside each image
   sync <scene> [--to DIR]       copy the scene's files to where it is used (scene.json "live")
+  review <scene>                the animation-reviewer agent judges the sheet (and its colour-blind versions) against
+                                the brief and lessons; prints PASS or REVISE with findings; exit 1 on REVISE
+                                --model opus  --extra img.png,img2.png
+  look <png...> -q "question"   a model looks at images and answers (eyes for a session that has none)
   live <scene>                  serve the scene and print its URL, for a look in a real browser
 
 Output goes to .anim/<scene>/out/ unless -o is given. Every command builds first.`;
@@ -41,7 +45,7 @@ const { values: o, positionals: [cmd, ...pos] } = parseArgs({
     gpu: { type: "boolean" }, small: { type: "boolean" }, view: { type: "string" },
     from: { type: "string" }, to: { type: "string" }, secs: { type: "string" }, fps: { type: "string" },
     n: { type: "string" }, slide: { type: "string" }, gap: { type: "string" }, step: { type: "string" }, throttle: { type: "string" },
-    to: { type: "string" }, reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
+    to: { type: "string" }, model: { type: "string" }, extra: { type: "string" }, q: { type: "string", short: "q" }, reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
   },
 });
 
@@ -273,6 +277,26 @@ const commands = {
     if (!fs.existsSync(to)) throw new Error(`${to} does not exist`);
     for (const f of cfg.files) { fs.copyFileSync(path.join(dir, f), path.join(to, f)); console.log(path.join(to, f)); }
     console.log("copied; build and check the site there, and commit on its branch");
+  },
+
+  async review([scene]) {
+    const dir = outDir(scene);
+    await commands.sheet([scene]);
+    const sheet = fs.readdirSync(dir).filter((f) => /-sheet-.*\.png$/.test(f) && !/-(deutan|protan)\.png$/.test(f)).map((f) => path.join(dir, f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+    await commands.cvd([sheet]);
+    const imgs = [sheet, sheet.replace(/\.png$/, "-deutan.png"), ...(o.extra ? o.extra.split(",").map((p) => path.resolve(p)) : [])];
+    const brief = path.join(ROOT, "scenes", scene, "brief.md");
+    const prompt = `Review the animation scene "${scene}". Its brief is ${brief}. Images (read each one with the Read tool):\n${imgs.map((i) => "- " + i).join("\n")}\nThe first image is a contact sheet: 16 frames evenly spread over the whole loop, each labelled with its time. The second is the same sheet as a deuteranope sees it. Judge as Dawid would, against the brief, lessons/ and ~/.claude/taste/dawid.md. End with a line that is exactly PASS or REVISE, after the findings.`;
+    const out = execFileSync("claude", ["-p", prompt, "--agent", "animation-reviewer", "--model", o.model || "opus", "--allowedTools", "Read,Glob,Grep", "--add-dir", path.join(process.env.HOME, ".claude/taste")], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 24, timeout: 900000 });
+    const f = path.join(dir, "review.md"); fs.writeFileSync(f, out);
+    console.log(out.trim()); console.log("\n(saved to " + f + ")");
+    if (!/\bPASS\s*$/.test(out.trim())) process.exitCode = 1;
+  },
+
+  async look(files) {
+    if (!o.q) throw new Error('look needs -q "question"');
+    const prompt = `${o.q}\nImages (read each with the Read tool):\n${files.map((f) => "- " + path.resolve(f)).join("\n")}\nDescribe only what you can see; say when you cannot tell.`;
+    console.log(execFileSync("claude", ["-p", prompt, "--model", o.model || "sonnet", "--allowedTools", "Read"], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 24, timeout: 600000 }).trim());
   },
 
   async live([scene]) {
