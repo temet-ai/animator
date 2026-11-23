@@ -10,6 +10,7 @@ import { actors, cameraInfo } from "../../lib/probes";
 import { CAMERA_TRACK, LOOP, SECTIONS, WRAP, poseHero, posePursuers, warpAt } from "./motion";
 import { createChaseWeapons } from "./weapons";
 import { createDebris } from "./debris";
+import { createExplosions } from "./explosions";
 import { createRig, makeCamera } from "./camera";
 import { createWorld, load, weights, type Assets } from "./world";
 
@@ -25,6 +26,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
   const { hero, pursuers } = world;
   const weapons = createChaseWeapons(world.scene, hero, world.pursuerModel, world.rocks, world.rocksUntil);
   const debris = createDebris(world.scene);
+  const booms = createExplosions(world.scene, weapons.probe(0).flatMap((s) => (s.hit ? [s.hit] : [])), world.rocks, world.blast, world.shatter);
   let wt = 0;
   let last: Record<string, unknown> = {};
   const hp = new THREE.Vector3();
@@ -34,7 +36,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
     const wgt = weights(tt), warp = warpAt(lt);
     const bank = poseHero(hero, hp, tt, lt, warp);
     posePursuers(pursuers, world.tracers, hp, lt, tt);
-    weapons.update(tt); debris.update(tt); wt = tt;
+    weapons.update(tt); debris.update(tt); booms.update(tt); wt = tt;
     rig.aim(lt, hp, bank, warp, wgt.c);
     const fl = world.look(lt, tt, wgt, warp);
     last = { t: lt, tt, hero: hp.toArray(), camera: camera.position.toArray(), flash: fl, warp, rocks: world.rockCount };
@@ -45,7 +47,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
     lower: world.lower,
     resize: world.resize,
     stats: () => ({ ...world.stats(), ...last }),
-    probe: (name: string) => (name === "actors" ? actors(camera, [["hero", "hero", hero, 3], ...pursuers.map((s, i): [string, "opponent", THREE.Object3D, number] => ["pursuer" + i, "opponent", s, 3]), ...world.nearestRocks(hp, 3)]) : name === "camera" ? cameraInfo(camera, rig.shot()) : name === "models" ? { hero: hero.userData, pursuer: pursuers[0].userData } : name === "ship" ? last : name === "pursuers" ? pursuers.map((s) => s.position.toArray()) : name === "shots" ? weapons.probe(wt) : undefined),
+    probe: (name: string) => (name === "actors" ? actors(camera, [["hero", "hero", hero, 3], ...pursuers.map((s, i): [string, "opponent", THREE.Object3D, number] => ["pursuer" + i, "opponent", s, 3]), ...world.nearestRocks(hp, 3)]) : name === "camera" ? cameraInfo(camera, rig.shot()) : name === "models" ? { hero: hero.userData, pursuer: pursuers[0].userData } : name === "ship" ? last : name === "pursuers" ? pursuers.map((s) => s.position.toArray()) : name === "shots" ? weapons.probe(wt) : name === "explosions" ? booms.probe(wt) : undefined),
     dispose: world.dispose,
   };
 }
