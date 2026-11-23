@@ -110,5 +110,7 @@ for (let it = 1; it <= iterations; it++) {
   git(["add", "-A", `scenes/${scene}`]); try { git(["commit", "-qm", `${scene}: lanes iteration ${it}, ${fmt(after)}`]); } catch {}
   console.log(report.split("\n## ")[0]);
   if (!merged.length) { console.log("STOP: no lane improved on the baseline; fix the kit"); break; }
-  if (after.pass) { console.log("PASS"); break; }
+  const open = execFileSync(process.execPath, [path.join(ROOT, "tools/anim.mjs"), "dawid", scene], { cwd: ROOT, encoding: "utf8" }).trim();
+  console.log(open);
+  if (after.pass && /all fixed/.test(open)) { console.log("PASS and every one of Dawid's items fixed"); break; }
 }

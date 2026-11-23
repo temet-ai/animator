@@ -43,6 +43,7 @@ const HELP = `anim <command> [scene] [options]
                                 --model opus  --extra img.png,img2.png
   models <glb...>               one labelled image of the models side by side, each turned three-quarters, with a 1 m grid
                                 (add -q "which fits ..." to have a model look at it and answer)
+  dawid <scene>                 Dawid's items (scenes/<scene>/dawid.md): which the latest review shows fixed. rec refuses until all are
   status <scene>                is a review running, its verdict, and whether the scene changed since
   look <png...> -q "question"   a model looks at images and answers (eyes for a session that has none)
   live <scene>                  serve the scene and print its URL, for a look in a real browser
@@ -56,7 +57,7 @@ const { values: o, positionals: [cmd, ...pos] } = parseArgs({
     gpu: { type: "boolean" }, small: { type: "boolean" }, view: { type: "string" },
     from: { type: "string" }, to: { type: "string" }, secs: { type: "string" }, fps: { type: "string" },
     n: { type: "string" }, slide: { type: "string" }, gap: { type: "string" }, step: { type: "string" }, throttle: { type: "string" },
-    to: { type: "string" }, bg: { type: "boolean" }, model: { type: "string" }, extra: { type: "string" }, q: { type: "string", short: "q" }, top: { type: "boolean" }, seed: { type: "string" }, at: { type: "string" }, pass: { type: "string" }, qs: { type: "string" }, reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
+    to: { type: "string" }, bg: { type: "boolean" }, model: { type: "string" }, extra: { type: "string" }, q: { type: "string", short: "q" }, force: { type: "boolean" }, top: { type: "boolean" }, seed: { type: "string" }, at: { type: "string" }, pass: { type: "string" }, qs: { type: "string" }, reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
   },
 });
 
@@ -289,6 +290,21 @@ async function timingReport(scene) {
   return { text: lines.join("\n"), bad };
 }
 
+
+/** Dawid's findings (scenes/<scene>/dawid.md) against the last review: which items the review
+ * shows fixed. A video is not made until every item is fixed in the latest review. */
+function dawidStatus(scene) {
+  const list = path.join(ROOT, "scenes", scene, "dawid.md"), rev = path.join(OUT, scene, "out", "review.md");
+  if (!fs.existsSync(list)) return { items: [], open: [] };
+  const items = [...fs.readFileSync(list, "utf8").matchAll(/^(\d+)\. \*\*(.+?)\*\*/gm)].map((m) => ({ n: +m[1], title: m[2] }));
+  const text = fs.existsSync(rev) ? fs.readFileSync(rev, "utf8") : "";
+  const open = items.filter(({ n }) => {
+    const said = [...text.matchAll(new RegExp(`Dawid ${n}\\b[^\\n]{0,12}?(not fixed|fixed)`, "gi"))].map((m) => m[1].toLowerCase());
+    return !said.length || said.includes("not fixed");
+  });
+  return { items, open };
+}
+
 const commands = {
   async build([scene]) { console.log(await build(scene)); },
 
@@ -300,6 +316,11 @@ const commands = {
   },
 
   async rec([scene]) {
+    const d = dawidStatus(scene);
+    if (d.open.length && !o.force) {
+      console.error(`Not rendering ${scene}: ${d.open.length} of Dawid's ${d.items.length} items are not shown fixed in the latest review:\n${d.open.map((i) => `  ${i.n}. ${i.title}`).join("\n")}\nFix them, run anim review, and render when every item is fixed (--force only for a recording nobody is shown).`);
+      process.exitCode = 1; return;
+    }
     const fps = num(o.fps, 30), from = num(o.from, 0), secs = num(o.secs, 8);
     const s = await open(scene, o.gpu ? "gpu" : "swiftshader", W, H);
     const out = path.join(outDir(scene), `${scene}-${from}-${secs}s-${W}x${H}.mp4`);
@@ -546,6 +567,13 @@ const commands = {
     console.log(out.trim()); console.log("\n(saved to " + f + ")");
     if (all !== "PASS") process.exitCode = 1;
     } finally { fs.rmSync(path.join(dir, "review.pending"), { force: true }); }
+  },
+
+  async dawid([scene]) {
+    const d = dawidStatus(scene);
+    for (const i of d.items) console.log(`${d.open.includes(i) ? "OPEN " : "fixed"} ${i.n}. ${i.title}`);
+    console.log(d.open.length ? `${d.open.length} of ${d.items.length} open` : "all fixed");
+    if (d.open.length) process.exitCode = 1;
   },
 
   async status([scene]) {

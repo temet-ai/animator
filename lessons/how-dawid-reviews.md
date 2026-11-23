@@ -13,3 +13,6 @@
 - Reference videos are a starting point, and he may be remembering a different one ("it was a
   different song :P"). Ask for the reference image or clip and work from that.
 - His taste file is `~/.claude/taste/dawid.md`. The `quality-reviewer` agent checks against it.
+- Every item he raises goes into `scenes/<scene>/dawid.md`, and he is shown no new render until
+  every item is fixed: "each item needs to be fixed before a new render". `anim rec` refuses
+  while the latest review leaves any item open (`anim dawid <scene>` lists them).
