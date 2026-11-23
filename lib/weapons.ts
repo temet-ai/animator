@@ -72,17 +72,17 @@ export function createWeapons(scene: THREE.Scene, opt: WeaponOptions = {}) {
       // lead the target: where it will be when a bolt reaches it (two passes are enough)
       const c = colliders.find((k) => k.name === p.aimAt); if (!c) throw new Error(`no collider ${p.aimAt}`);
       let tt = p.t0; for (let k = 0; k < 2; k++) tt = p.t0 + c.centre(tt).distanceTo(from) / speed;
-      dir = c.centre(tt).sub(from).normalize();
+      dir = c.centre(tt).clone().sub(from).normalize(); // clone: a collider may hand back its own vector
     }
     if (p.spread) { const [a, b] = jitter(i); const side = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize(), up = new THREE.Vector3().crossVectors(side, dir); dir.addScaledVector(side, a * p.spread).addScaledVector(up, b * p.spread).normalize(); }
     // sweep: the first collider (not the shooter) the bolt's tip meets, checked every 1/240 s
-    let hit: ShotInfo["hit"] = null;
+    let hit: (ShotInfo["hit"] & { rel: number[] }) | null = null;
     for (let tt = p.t0; tt <= p.t0 + life && !hit; tt += 1 / 240) {
       const tip = from.clone().addScaledVector(dir, speed * (tt - p.t0));
       for (const c of colliders) {
         if (c.name === p.shooter) continue;
         const cc = c.centre(tt);
-        if (tip.distanceTo(cc) < c.radius) { hit = { name: c.name, t: tt, point: cc.clone().add(tip.clone().sub(cc).setLength(c.radius)).toArray() }; break; }
+        if (tip.distanceTo(cc) < c.radius) { hit = { name: c.name, t: tt, point: cc.clone().add(tip.clone().sub(cc).setLength(c.radius)).toArray(), rel: tip.clone().sub(cc).setLength(c.radius * 0.8).toArray() }; break; }
       }
     }
     return { from, dir, nose, hit };
@@ -113,8 +113,11 @@ export function createWeapons(scene: THREE.Scene, opt: WeaponOptions = {}) {
           Q.setFromUnitVectors(Z, s.dir);
           if (nb < max) { core.setMatrixAt(nb, M.compose(P, Q, S.set(Wd, Wd, len))); glow.setMatrixAt(nb, M.compose(P, Q, S.set(Wd * 3, Wd * 3, len * 1.1))); nb++; }
         }
+        // the muzzle flash: a small burst at the gun as the bolt leaves, riding with the shooter
+        if (age < 0.06 && nf < max) { const sh = shooters.get(p.shooter)!; flash.setMatrixAt(nf++, M.compose(muzzleAt(sh, p.muzzle, t), Q.identity(), S.setScalar(0.5 + 0.6 * (1 - age / 0.06)))); }
         if (s.hit && t >= s.hit.t && t - s.hit.t < impactT) {
-          const k = (t - s.hit.t) / impactT, hp = new THREE.Vector3(...s.hit.point);
+          // the flash rides on what was hit (a ship flies on; the flash stays on its hull)
+          const k = (t - s.hit.t) / impactT, c = colliders.find((q) => q.name === s.hit!.name), hp = c ? c.centre(t).clone().add(new THREE.Vector3(...s.hit.rel)) : new THREE.Vector3(...s.hit.point);
           if (nf < max) flash.setMatrixAt(nf++, M.compose(hp, Q.identity(), S.setScalar(0.4 + 2.2 * k)));
           for (let j = 0; j < 6 && ns < max * 6; j++) {
             const [a, b] = jitter(i * 7 + j), d = new THREE.Vector3(a, b, (a * b) * 2).normalize().addScaledVector(s.dir, -0.8).normalize();
@@ -131,7 +134,7 @@ export function createWeapons(scene: THREE.Scene, opt: WeaponOptions = {}) {
         const p = plan[i], age = t - p.t0, end = s.hit ? s.hit.t - p.t0 : life;
         const pos = age >= 0 && age <= end ? s.from.clone().addScaledVector(s.dir, speed * age).toArray() : null;
         const r = (v: number[]) => v.map((n) => +n.toFixed(3));
-        return { shooter: p.shooter, t0: p.t0, from: r(s.from.toArray()), dir: r(s.dir.toArray()), nose: r(s.nose.toArray()), pos: pos && r(pos), hit: s.hit && { ...s.hit, point: r(s.hit.point) } };
+        return { shooter: p.shooter, t0: p.t0, from: r(s.from.toArray()), dir: r(s.dir.toArray()), nose: r(s.nose.toArray()), pos: pos && r(pos), hit: s.hit && { name: s.hit.name, t: s.hit.t, point: r(s.hit.point) } };
       });
     },
     dispose() { for (const m of [core, glow, flash, spark]) { scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); } },
