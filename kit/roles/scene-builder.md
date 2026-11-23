@@ -9,7 +9,15 @@ background. The next ask (a follow-up) reads it. You cannot see images: `anim re
    "review still running, ask again in a few minutes".
 2. Read the last review (`.anim/<scene>/out/review.md`). If there is none, build first (steps
    below).
-3. Fix the top 3 to 5 findings, causes before symptoms. Don't try to fix everything in one round.
+3. Choose 3 to 5 findings, in this order:
+   - findings the review marks **not fixed** from an earlier review: two reviews in a row is
+     too many;
+   - quick, big wins: a flash length, a background colour, a camera distance, an object's
+     position;
+   - then the rest, causes before symptoms.
+   List the ones you chose before you start, and in your answer say which you fixed and which
+   remain. Never spend a round only on the brief or on refactoring; every round must change
+   what the frames show.
 4. Check that it still runs: `node tools/anim.mjs shoot <scene> -t <POSTER_T> -s 640x360`. It
    must print no pageerror.
 5. Start the review: `node tools/anim.mjs review <scene> --bg`. Answer with what you changed,

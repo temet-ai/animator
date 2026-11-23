@@ -6,6 +6,9 @@ import {
   BloomEffect, EffectComposer, EffectPass, RenderPass, VignetteEffect, NoiseEffect, BlendFunction,
   SMAAEffect, SMAAPreset,
 } from "postprocessing";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { SceneModule } from "../../lib/contract";
 
 export const LOOP = 30;
@@ -46,24 +49,82 @@ const pathY = (t: number) => mix(3 * Math.sin(1.1 * t), 4 + 1.4 * Math.sin(0.9 *
 const pathAt = (t: number, out = new THREE.Vector3()) => out.set(pathX(t), pathY(t), zOf(t));
 
 // ---- small builders ---------------------------------------------------------------------------
-function wedge(pts: number[][], depth: number) {
-  const s = new THREE.Shape(); pts.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y)));
-  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false }); g.rotateX(Math.PI / 2); g.translate(0, depth / 2, 0); return g;
+// ---- library models (CC0, Quaternius Ultimate Space Kit; see assets/LICENSE.md) ---------------------
+const SHIP_FILES = { hero: "spaceship-VSxUAFhzbA.glb", pursuer: "spaceship-Jqfed124pQ.glb" };
+const ROCK_FILES = ["rock-large-d2VWOdthtR.glb", "rock-34W5ymEePk.glb", "rock-R2UjZAX3By.glb", "rock-HtpdTh3Ld6.glb", "rock-b7gRkv0cEa.glb", "rock-large-54jZKTAt5p.glb", "rock-large-li0YBlBEMz.glb"];
+type Assets = { ships: Record<keyof typeof SHIP_FILES, THREE.Object3D>; rocks: THREE.Object3D[] };
+async function load(base: string): Promise<Assets> {
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const get = async (f: string) => (await loader.loadAsync(base + f)).scene;
+  const [hero, pursuer, ...rocks] = await Promise.all([get(SHIP_FILES.hero), get(SHIP_FILES.pursuer), ...ROCK_FILES.map(get)]);
+  return { ships: { hero, pursuer }, rocks };
 }
-function shipModel(hull: string, glow: string, accent: string) {
+/** every mesh of a model in the model's own space, as non-indexed position+normal geometry, with the material it used */
+function parts(root: THREE.Object3D, keepUv = false) {
+  root.updateMatrixWorld(true);
+  const out: { g: THREE.BufferGeometry; m: THREE.Material }[] = [];
+  root.traverse((o) => {
+    const me = o as THREE.Mesh; if (!me.isMesh) return;
+    let g = me.geometry.clone(); g.applyMatrix4(me.matrixWorld); if (g.index) g = g.toNonIndexed();
+    for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal" && !(keepUv && k === "uv")) g.deleteAttribute(k);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    out.push({ g, m: Array.isArray(me.material) ? me.material[0] : me.material });
+  });
+  return out;
+}
+/** a rock: all its meshes in one geometry, centred, scaled to a bounding radius of 1 */
+function rockGeometry(root: THREE.Object3D) {
+  const g = mergeGeometries(parts(root).map((p) => p.g))!; g.computeBoundingBox(); const c = g.boundingBox!.getCenter(new THREE.Vector3());
+  g.translate(-c.x, -c.y, -c.z); g.computeBoundingSphere(); g.scale(1 / g.boundingSphere!.radius, 1 / g.boundingSphere!.radius, 1 / g.boundingSphere!.radius); return g;
+}
+type Look = { hull: string; trim: string; cockpit: string; glow: string; length: number };
+/** the colours of a model's texture atlas, read back so each vertex can be given a role from the colour the artist painted it */
+function atlas(m: THREE.Material) {
+  const map = (m as THREE.MeshStandardMaterial).map, img = map?.image as CanvasImageSource & { width: number; height: number } | undefined;
+  if (!img) return null;
+  const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; const x = c.getContext("2d", { willReadFrequently: true })!; x.drawImage(img, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height).data, hsl = { h: 0, s: 0, l: 0 }, tmp = new THREE.Color();
+  return (u: number, v: number) => { const px = Math.min(c.width - 1, Math.max(0, Math.floor((((u % 1) + 1) % 1) * c.width))), py = Math.min(c.height - 1, Math.max(0, Math.floor((((v % 1) + 1) % 1) * c.height))), o = (py * c.width + px) * 4; tmp.setRGB(d[o] / 255, d[o + 1] / 255, d[o + 2] / 255, THREE.SRGBColorSpace).getHSL(hsl); return { ...hsl }; };
+}
+type Role = "hull" | "trim" | "cockpit" | "glow";
+/** blue paint is the cockpit, bright saturated paint the engine glow, dark or saturated paint the trim, the rest the hull */
+function roleOf(c: { h: number; s: number; l: number }): Role {
+  if (c.s > 0.25 && c.h > 0.5 && c.h < 0.72) return "cockpit";
+  if (c.s > 0.5 && c.l > 0.55) return "glow";
+  if (c.l < 0.3 || c.s > 0.5) return "trim";
+  return "hull";
+}
+/** a ship from a library model: nose to -z, length `look.length`, hull and trim as vertex colours, cockpit and glow unlit */
+function shipFrom(root: THREE.Object3D, look: Look, reg: <T extends { dispose(): void }>(o: T) => T) {
+  const ps = parts(root, true);
+  const box = new THREE.Box3(); ps.forEach((p) => { p.g.computeBoundingBox(); box.union(p.g.boundingBox!); });
+  const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+  const turn = size.x > size.z ? Math.PI / 2 : 0; // long axis to z
+  const M = new THREE.Matrix4().makeRotationY(turn).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+  ps.forEach((p) => p.g.applyMatrix4(M));
+  // nose: the end whose cross-section is narrower; put it at -z
+  const spread = (sign: number) => { let n = 0, s = 0; const L = Math.max(size.x, size.z); for (const p of ps) { const pos = p.g.attributes.position; for (let i = 0; i < pos.count; i++) if (pos.getZ(i) * sign > L * 0.25) { n++; s += Math.abs(pos.getX(i)); } } return n ? s / n : 0; };
+  if (spread(-1) > spread(1)) ps.forEach((p) => p.g.rotateY(Math.PI)); // the wider end is the tail
+  const k = look.length / Math.max(size.x, size.z); ps.forEach((p) => p.g.scale(k, k, k));
+  const colour: Record<Role, THREE.Color> = { hull: new THREE.Color(look.hull), trim: new THREE.Color(look.trim), cockpit: new THREE.Color(look.cockpit), glow: new THREE.Color(look.glow) };
+  const lit = { p: [] as number[], n: [] as number[], c: [] as number[] }, solid = { p: [] as number[], n: [] as number[], c: [] as number[] };
+  const count: Record<Role, number> = { hull: 0, trim: 0, cockpit: 0, glow: 0 }; let rear = 0;
+  for (const part of ps) {
+    const pos = part.g.attributes.position, nor = part.g.attributes.normal, uv = part.g.attributes.uv, at = uv ? atlas(part.m) : null;
+    for (let i = 0; i + 2 < pos.count; i += 3) {
+      const role: Role = at ? roleOf(at(uv.getX(i), uv.getY(i))) : "hull", cc = colour[role], dst = role === "cockpit" || role === "glow" ? lit : solid; count[role]++;
+      for (let j = i; j < i + 3; j++) { dst.p.push(pos.getX(j), pos.getY(j), pos.getZ(j)); dst.n.push(nor.getX(j), nor.getY(j), nor.getZ(j)); dst.c.push(cc.r, cc.g, cc.b); rear = Math.max(rear, pos.getZ(j)); }
+    }
+  }
+  const geo = (d: typeof solid) => { const g = reg(new THREE.BufferGeometry()); g.setAttribute("position", new THREE.Float32BufferAttribute(d.p, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(d.n, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(d.c, 3)); return g; };
   const g = new THREE.Group();
-  const m = new THREE.MeshStandardMaterial({ color: hull, roughness: 0.55, metalness: 0.2, flatShading: true });
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.55, 3.2, 6).rotateX(-Math.PI / 2).translate(0, 0, 0.4), m); g.add(body);
-  const wg = wedge([[0.3, -0.2], [2.6, 1.3], [2.6, 1.9], [0.3, 1.1]], 0.14);
-  const wm = new THREE.MeshStandardMaterial({ color: hull, roughness: 0.6, flatShading: true, side: THREE.DoubleSide });
-  for (const sx of [1, -1]) { const w = new THREE.Mesh(wg, wm); w.scale.x = sx; w.position.z = 0.2; g.add(w); }
-  const fin = new THREE.Mesh(wedge([[0, 0.3], [0.9, 1.6], [0.9, 1.9], [0, 1.4]], 0.1).rotateZ(Math.PI / 2).rotateY(Math.PI / 2), wm); fin.position.set(0, 0.35, 0.2); g.add(fin);
-  const stripe = new THREE.MeshBasicMaterial({ color: accent });
-  for (const sx of [1, -1]) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 1.3), stripe); s.position.set(sx * 1.55, 0.09, 0.95); g.add(s); }
-  const cp = new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 8).scale(1, 0.7, 1.7), new THREE.MeshBasicMaterial({ color: "#7fb4ff" })); cp.position.set(0, 0.34, -0.2); g.add(cp);
-  const eg = new THREE.MeshBasicMaterial({ color: glow });
-  const jet = new THREE.Mesh(new THREE.ConeGeometry(0.34, 2.4, 8).rotateX(Math.PI / 2).translate(0, 0, 2.9), eg); jet.name = "jet"; g.add(jet);
-  const core = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), new THREE.MeshBasicMaterial({ color: "#ffffff" })); core.position.z = 1.9; g.add(core);
+  if (solid.p.length) g.add(new THREE.Mesh(geo(solid), reg(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15, flatShading: true }))));
+  if (lit.p.length) g.add(new THREE.Mesh(geo(lit), reg(new THREE.MeshBasicMaterial({ vertexColors: true }))));
+  // the engine light is code: a short cone and a core at the tail, scaled to the ship
+  const u = look.length / 3.2;
+  const jet = new THREE.Mesh(reg(new THREE.ConeGeometry(0.26 * u, 1.3 * u, 8).rotateX(Math.PI / 2).translate(0, 0, rear + 0.55 * u)), reg(new THREE.MeshBasicMaterial({ color: look.glow }))); jet.name = "jet"; g.add(jet);
+  const core = new THREE.Mesh(reg(new THREE.SphereGeometry(0.22 * u, 8, 6)), reg(new THREE.MeshBasicMaterial({ color: "#ffffff" }))); core.position.z = rear; g.add(core);
+  g.userData.triangles = count; g.userData.size = size.toArray().map((v) => +v.toFixed(2));
   return g;
 }
 function windowTex(seed: number) {
@@ -93,7 +154,8 @@ function bandTex(kind: "planet" | "sun" | "grid") {
   return t;
 }
 
-function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknown }) {
+function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknown; assets: unknown }) {
+  const assets = opts.assets as Assets;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, stencil: false, depth: true, powerPreference: opts.small ? "low-power" : "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
@@ -127,12 +189,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
 
   // ---- asteroids: three rock shapes, instanced, none inside 7 m of the path --------------------
   const ar = rng(5);
-  const rockGeo = [0, 1, 2].map((k) => {
-    const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, r = rng(40 + k);
-    const seen = new Map<string, number>();
-    for (let i = 0; i < p.count; i++) { const key = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => v.toFixed(3)).join(); if (!seen.has(key)) seen.set(key, 0.68 + r() * 0.5); const s = seen.get(key)!; p.setXYZ(i, p.getX(i) * s * (1 + 0.15 * k), p.getY(i) * s, p.getZ(i) * s); }
-    g.computeVertexNormals(); return reg(g);
-  });
+  const rockGeo = assets.rocks.map((r) => reg(rockGeometry(r))), NR = rockGeo.length;
   const rockMat = reg(new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }));
   type Rock = { p: THREE.Vector3; s: number; ax: THREE.Vector3; w: number; ph: number; shape: number };
   const rocks: Rock[] = [];
@@ -143,21 +200,21 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
     const z = zA0 + (zA1 - zA0) * ar(), c = pathAt(tOfZ(z)), a = ar() * 6.283, d = 7 + Math.pow(ar(), 0.7) * 70;
     const p = new THREE.Vector3(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d * 0.7, z), s = 0.6 + Math.pow(ar(), 3) * 7;
     if (Math.hypot(p.x - c.x, p.y - c.y) < 7 + s) continue;
-    rocks.push({ p, s, ax: new THREE.Vector3(ar() - 0.5, ar() - 0.5, ar() - 0.5).normalize(), w: (ar() - 0.5) * 1.2, ph: ar() * 6, shape: Math.floor(ar() * 3) });
+    rocks.push({ p, s, ax: new THREE.Vector3(ar() - 0.5, ar() - 0.5, ar() - 0.5).normalize(), w: (ar() - 0.5) * 1.2, ph: ar() * 6, shape: Math.floor(ar() * NR) });
   }
   const rockCols = ["#6b5a4c", "#8a6a4a", "#4a4038", "#a17a4f", "#7a6a5a"].map(col);
-  const rockMesh = [0, 1, 2].map((k) => { const n = rocks.filter((r) => r.shape === k).length; const m = new THREE.InstancedMesh(rockGeo[k], rockMat, n); m.frustumCulled = false; scene.add(m); let j = 0; rocks.forEach((r) => { if (r.shape === k) m.setColorAt(j++, rockCols[Math.floor(ar() * rockCols.length)]); }); return m; });
+  const rockMesh = rockGeo.map((_, k) => { const n = rocks.filter((r) => r.shape === k).length; const m = new THREE.InstancedMesh(rockGeo[k], rockMat, n); m.frustumCulled = false; scene.add(m); let j = 0; rocks.forEach((r) => { if (r.shape === k) m.setColorAt(j++, rockCols[Math.floor(ar() * rockCols.length)]); }); return m; });
   const asteroidGroup = new THREE.Group(); rockMesh.forEach((m) => asteroidGroup.add(m)); scene.add(asteroidGroup);
   const dummy = new THREE.Object3D(), q = new THREE.Quaternion();
   function placeRocks(t: number) {
-    const idx = [0, 0, 0];
+    const idx = rockGeo.map(() => 0);
     for (const r of rocks) { q.setFromAxisAngle(r.ax, r.ph + r.w * t); dummy.position.copy(r.p); dummy.quaternion.copy(q); dummy.scale.setScalar(r.s); dummy.updateMatrix(); rockMesh[r.shape].setMatrixAt(idx[r.shape]++, dummy.matrix); }
     rockMesh.forEach((m) => (m.instanceMatrix.needsUpdate = true));
   }
 
   // ---- ships ----------------------------------------------------------------------------------
-  const hero = shipModel("#f4ead2", "#9cc8ff", "#4f8fff"); scene.add(hero);
-  const pursuers = [0, 1, 2].map((i) => { const s = shipModel("#2a2420", "#ffb347", "#ffb347"); s.scale.setScalar(1.5); scene.add(s); return s; });
+  const hero = shipFrom(assets.ships.hero, { hull: "#f4ead2", trim: "#4f8fff", cockpit: "#7fb4ff", glow: "#9cc8ff", length: 6 }, reg); scene.add(hero);
+  const pursuers = [0, 1, 2].map((i) => { const s = shipFrom(assets.ships.pursuer, { hull: "#2a2420", trim: "#ffb347", cockpit: "#ffb347", glow: "#ffb347", length: 4.5 }, reg); s.scale.setScalar(1.5); scene.add(s); return s; });
   const PLAG = [0.36, 0.52, 0.68], PX = [-3.5, 4.2, 0.4], PY = [0.6, -0.5, 1.8];
   const tracers = new THREE.InstancedMesh(reg(new THREE.BoxGeometry(0.12, 0.12, 5)), reg(new THREE.MeshBasicMaterial({ color: "#ffb347", fog: false })), 6); tracers.frustumCulled = false; scene.add(tracers);
 
@@ -225,7 +282,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
     tracers.instanceMatrix.needsUpdate = true;
     // camera: ahead of the hero looking back, swinging round to behind it for warp and city
     const f = clamp(1 - sm(12.6, 14.8, lt) + sm(28.8, 29.6, lt)), swing = 7 * Math.sin(Math.PI * f);
-    tmp.set(mix(0, 5, f) + swing * (lt > 20 ? -1 : 1), mix(2.4, 2.2, f), mix(9, -13, f));
+    tmp.set(mix(0, 5, f) + swing * (lt > 20 ? -1 : 1), mix(2.4, 2.2, f), mix(7.5, -13, f));
     camera.position.copy(hp).add(tmp);
     if (lt > 17 && lt < 29) camera.position.y = Math.max(camera.position.y, 1.2);
     tmp2.copy(hp).add(cp.set(0, mix(0.6, 0.3, f), mix(-26, 0, f))); camera.up.set(0, 1, 0); camera.lookAt(tmp2); camera.rotateZ(bank * 0.5 + 0.012 * Math.sin(lt * 3.1) * (1 + warp * 3));
@@ -264,10 +321,10 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
     lower() { renderer.setPixelRatio(1); bloom.resolution.scale = 0.35; composer.setSize(size.w, size.h, false); },
     resize(w: number, h: number) { size = { w, h }; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false); composer.setSize(w, h, false); },
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, ...last }),
-    probe: (name: string) => (name === "ship" ? last : name === "pursuers" ? pursuers.map((s) => s.position.toArray()) : undefined),
+    probe: (name: string) => (name === "models" ? { hero: hero.userData, pursuer: pursuers[0].userData } : name === "ship" ? last : name === "pursuers" ? pursuers.map((s) => s.position.toArray()) : undefined),
     dispose() { composer.dispose(); disposables.forEach((d) => d.dispose()); renderer.dispose(); },
   };
 }
 
-const scene: SceneModule = { LOOP, POSTER_T: 6, create };
+const scene: SceneModule = { LOOP, SECTIONS: [12, 18], POSTER_T: 6, load, create };
 export default scene;
