@@ -5,12 +5,18 @@ keywords = ["animator", "animation", "three\\.?js", "contact sheet", "gpucheck",
 route_hint = "making, checking or fixing a three.js animation, its lessons, its tools and its scenes is animator; a HyperFrames video (HTML rendered to video) is hyperframes; how a web page looks in a browser in general is browser; the temet.ai site code is code; what a past session did is sessions or mike"
 cite = "`path:line` in the animator repo (lessons/black-frame-on-nvidia.md:8), and for a check the command run and the output file"
 instructions = "instructions.md"
-acts = ["running tools/anim.mjs commands that write images and video into .anim/", "editing files in the animator repo"]
-requires = ["node", "ffmpeg"]
+acts = ["running tools/anim.mjs commands, which write images and video into .anim/ and run the claude CLI for reviews", "editing and creating files in the animator repo (scenes, briefs, assets copied from library/)"]
+requires = ["node", "ffmpeg", "claude"]
 
 [[sources]]
 kind = "folder"
 name = "animator"
 path = "~/projects/temet/animator"
 about = "the animator repo: AGENTS.md, lessons/, docs/, scenes/<name>/ (scene code, brief.md, scene.json, assets), lib/contract.ts, tools/anim.mjs"
-exclude = ["node_modules/**", ".anim/**", ".git/**", "*.glb", "*.mp4", "*.png", "*.webp", ".env*"]
+exclude = ["node_modules/**", ".anim/*/out/*.frames/**", ".git/**", "*.glb", "*.mp4", "*.png", "*.webp", ".env*"]
+
+[[roles]]
+name = "scene-builder"
+when = "a request to make, build, improve or fix an animation scene: a new scene from a description, or changing a scene's look, motion, camera, models or timing"
+patterns = ["\\b(make|create|build|improve|fix|redo|rework|polish)\\b.*\\b(animation|scene|shot|sequence|chase|cover)\\b"]
+instructions = "roles/scene-builder.md"
