@@ -13,7 +13,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { recolorAtlas, recolorMaterials } from "../../lib/recolor";
 import { orient, type Orient } from "../../lib/models";
 import SPACE_ORIENT from "../../library/ultimate-space-kit/orient.json";
-import { NEAR_MISSES, WRAP, clamp, mix, nearMissAt, pathAt, sm, tOfZ, zOf } from "./motion";
+import { NEAR_MISSES, WRAP, clamp, clearOfFlight, mix, nearMissAt, pathAt, sm, tOfZ, zOf } from "./motion";
 
 const FLASH = [[12.7, 12.8, 12.95], [17.9, 18.0, 18.12], [29.6, 29.75, 29.9]]; // rise, peak, fall: each at most 0.3 s; the world wraps under the peak of the last one
 function rng(seed: number) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -302,7 +302,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
   while (rocks.length < 260) {
     const z = zA0 + (zA1 - zA0) * ar(), c = pathAt(tOfZ(z)), a = ar() * 6.283, d = 7 + Math.pow(ar(), 0.7) * 70;
     const p = new THREE.Vector3(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d * 0.7, z), s = 0.6 + Math.pow(ar(), 3) * 7;
-    if (Math.hypot(p.x - c.x, p.y - c.y) < 7 + s) continue;
+    if (Math.hypot(p.x - c.x, p.y - c.y) < 7 + s || !clearOfFlight(p, s)) continue; // clear of every ship's line and the camera (motion.ts)
     rocks.push({ p, s, ax: new THREE.Vector3(ar() - 0.5, ar() - 0.5, ar() - 0.5).normalize(), w: (ar() - 0.5) * 1.2, ph: ar() * 6, shape: Math.floor(ar() * NR) });
   }
   const rockCols = ["#9a8470", "#a8825a", "#857a6e", "#b8905c", "#a39280"].map(col); // warm grey, brown, ochre: lighter than the charcoal pursuers
@@ -437,7 +437,9 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { small: boolean },
     });
   }
   return {
-    hero, pursuers, tracers, look, nearestRocks, rockCount: rocks.length,
+    scene, hero, pursuers, pursuerModel: pursuerBase, tracers, look, nearestRocks, rockCount: rocks.length,
+    /** the rocks as spheres, for the weapons' colliders; the field exists while world time < rocksUntil */
+    rocks: rocks.map((r) => ({ p: r.p, s: r.s })), rocksUntil: 12.85,
     /** draw the frame the last look() set up */
     draw() { renderer.info.reset(); composer.render(); },
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
