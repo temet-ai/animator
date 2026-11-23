@@ -43,14 +43,18 @@ const score = (file) => {
   return { total: Object.values(per).reduce((a, b) => a + b, 0), per, pass: /\bPASS\s*$/.test(t.trim()) };
 };
 const fmt = (s) => (s ? `${s.total} (${Object.entries(s.per).map(([k, v]) => `${k} ${v}`).join(", ")})` : "no review");
-const review = (dir) => sh(process.execPath, [path.join(dir, "tools/anim.mjs"), "review", scene], dir);
+const review = async (dir) => {
+  const r = await sh(process.execPath, [path.join(dir, "tools/anim.mjs"), "review", scene], dir);
+  if (!/\b(PASS|REVISE)\s*$/.test(fs.existsSync(reviewOf(dir)) ? fs.readFileSync(reviewOf(dir), "utf8").trim() : "")) console.log(`REVIEW FAILED in ${dir}:\n${r.out.slice(-1500)}`);
+  return r;
+};
 
 const wtOf = (lane) => path.join(ROOT, ".lanes", `${scene}-${lane}`);
 function prepare(lane, base) {
   const wt = wtOf(lane), branch = `lanes/${scene}/${lane}`;
   if (!fs.existsSync(wt)) git(["worktree", "add", "-B", branch, wt, base]);
   else { git(["reset", "--hard"], wt); git(["clean", "-fdq", "-e", "node_modules", "-e", ".anim"], wt); git(["checkout", "-B", branch, base], wt); git(["reset", "--hard", base], wt); }
-  if (!fs.existsSync(path.join(wt, "node_modules"))) fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(wt, "node_modules"));
+  try { fs.lstatSync(path.join(wt, "node_modules")); } catch { fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(wt, "node_modules")); }
   // the lane starts from the baseline's review
   const from = reviewOf(ROOT), to = reviewOf(wt);
   fs.mkdirSync(path.dirname(to), { recursive: true });
@@ -72,7 +76,7 @@ for (let it = 1; it <= iterations; it++) {
     const q = `You are the ${lane} lane on the ${scene} scene, working in this repo copy; other lanes work other areas in parallel and are merged after. Your area: ${a.area}\nFix EVERY finding in your area in .anim/${scene}/out/review.md, not just the top few, biggest first. Change only ${a.files} unless a fix truly needs another file. Use the repo's tools (kit/roles/scene-builder.md lists them) and check your work with anim shoot, anim look, anim physics and anim timing. Do NOT start anim review: the lanes are reviewed together after. When done, commit your changes with git in this repo copy, and answer with what you fixed, what you could not, and why.`;
     const t0 = Date.now();
     const r = await sh(process.execPath, [path.join(ROOT, "tools/kit-ask.mjs"), "--backend", o.backend ?? "claude", "--lane", `${scene}-${lane}`, "--dir", wt, ...(it > 1 ? ["--continue"] : []), q], wt);
-    try { git(["add", "-A"], wt); git(["commit", "-qm", `${scene} ${lane} lane, iteration ${it}`], wt); } catch {}
+    try { git(["add", "-A", ".", ":!node_modules"], wt); git(["commit", "-qm", `${scene} ${lane} lane, iteration ${it}`], wt); } catch {}
     console.log(`--- ${lane} lane finished in ${Math.round((Date.now() - t0) / 60000)} min`);
     return { lane, wt, answer: r.out.trim() };
   }));
@@ -88,7 +92,7 @@ for (let it = 1; it <= iterations; it++) {
     try { git(["merge", "--no-edit", "-m", `${scene}: merge ${w.lane} lane, iteration ${it}`, `lanes/${scene}/${w.lane}`]); merged.push(w.lane); }
     catch {
       const files = git(["diff", "--name-only", "--diff-filter=U"]);
-      const r = await sh(process.execPath, [path.join(ROOT, "tools/kit-ask.mjs"), "--lane", `${scene}-${w.lane}`, "--dir", ROOT, "--continue", `Your ${w.lane} lane is being merged into the main copy (${ROOT}) and conflicts with the other lanes in: ${files}. Resolve the conflicts so both sides' fixes are kept, check that node tools/anim.mjs shoot ${scene} -t 2.5 -s 640x360 prints no pageerror, then finish the merge with git add and git commit --no-edit.`], ROOT);
+      const r = await sh(process.execPath, [path.join(ROOT, "tools/kit-ask.mjs"), "--backend", o.backend ?? "claude", "--lane", `${scene}-${w.lane}`, "--dir", ROOT, "--continue", `Your ${w.lane} lane is being merged into the main copy (${ROOT}) and conflicts with the other lanes in: ${files}. Resolve the conflicts so both sides' fixes are kept, check that node tools/anim.mjs shoot ${scene} -t 2.5 -s 640x360 prints no pageerror, then finish the merge with git add and git commit --no-edit.`], ROOT);
       if (git(["diff", "--name-only", "--diff-filter=U"])) { git(["merge", "--abort"]); console.log(`could not merge ${w.lane}: ${r.out.slice(-300)}`); }
       else merged.push(w.lane + " (conflicts resolved)");
     }
