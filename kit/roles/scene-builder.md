@@ -29,13 +29,19 @@ If you still write a workaround, say so in your answer and name the tool that wa
    - quick, big wins: a flash length, a background colour, a camera distance, an object's
      position;
    - then the rest, causes before symptoms.
+   - A **blocker** or **major** that has survived two reviews gets the whole round, however big
+     it is. That means replacing code-shape buildings with `library/kenney-city-kit`, or
+     rebuilding a section's camera as a shot list.
+   - If you can't reproduce a finding (`anim shoot` at that time, then `anim look`), dispute it.
    List the ones you chose before you start, and in your answer say which you fixed and which
    remain. Never spend a round only on the brief or on refactoring; every round must change
    what the frames show.
 4. Check that it still runs: `node tools/anim.mjs shoot <scene> -t <POSTER_T> -s 640x360`. It
    must print no pageerror. For a fix you can't confirm with a number, ask
    `node tools/anim.mjs look <that png> -q "<the finding, as a question>"` before moving on.
-5. Start the review: `node tools/anim.mjs review <scene> --bg`. Answer with what you changed,
+5. Write `scenes/<scene>/notes.md` (replace it each round): what you changed, and any disputed
+   findings, each with the shot path and what `anim look` said about it. The reviewer reads it.
+   Then start the review: `node tools/anim.mjs review <scene> --bg`. Answer with what you changed,
    which findings you left for later, and "review started".
 6. When the review says PASS: run `gpucheck <scene>`, `perf <scene> --throttle 4`, and `motion`
    if anything has feet. Then give the final report (below).

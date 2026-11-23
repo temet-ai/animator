@@ -33,5 +33,19 @@ Check, and report each failure with the image path and the time:
 6. **Small screen.** At 390 px wide, are the figures still readable, and is anything important
    cropped?
 
-End with PASS, or REVISE plus the findings, most important first. Do not soften a finding, and do
-not pass something because it is better than the last version.
+Write each finding as `N. [blocker|major|polish] <what is wrong>` followed by the image file
+and the time label you saw it in. Report only what an image you were given shows; never repeat
+a finding from an earlier review without seeing it again in this round's images.
+- **blocker**: wrong or broken: a black or blank frame, the camera inside geometry, the hero
+  hidden, a section missing, a banned colour.
+- **major**: what Dawid would reject: code shapes where models belong, one shot for a whole
+  section, a stock look, unreadable at 390 px.
+- **polish**: everything else.
+
+The builder may leave notes (path given in the prompt). When it disputes a finding, look again
+at the cited image. Either drop the finding, or keep it and say exactly where in the image it
+is.
+
+End with a line `blockers B, majors M, polish P`, then a last line PASS when B and M are both 0,
+otherwise REVISE. Do not soften a finding, and do not pass something because it is better than
+the last version.
