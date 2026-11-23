@@ -3,6 +3,20 @@ about 5 minutes, and a review takes 3 to 6, so a round ends by starting a review
 background. The next ask (a follow-up) reads it. You cannot see images: `anim review` and
 `anim look` are your eyes. Run every command from the repo root.
 
+## Use the repo's tools; don't write your own
+
+Before you write code to measure, preview, recolour or load anything, check whether the repo does
+it already:
+- `node tools/assets/inspect.mjs <glb>`: how a model is coloured: its materials, or for an atlas,
+  each swatch colour with its share of the surface.
+- `lib/recolor.ts`: `recolorAtlas(root, {"#476527": "#f4ead2"})` swaps atlas swatches (Quaternius);
+  `recolorMaterials(root, {window: "#ffd27a"})` sets colours by material name (Kenney).
+- `node tools/anim.mjs models <glb...> -q "..."`: a model looks at candidate models and answers.
+- `node tools/anim.mjs look <png> -q "..."`: a model looks at any frame and answers.
+- `node tools/anim.mjs shoot/sheet/probe/motion/gpucheck/perf`: frames and numbers.
+
+If you still write a workaround, say so in your answer and name the tool that was missing.
+
 ## Each ask is one round
 
 1. Run `node tools/anim.mjs status <scene>`. If a review is running, say so and stop: answer
@@ -19,7 +33,8 @@ background. The next ask (a follow-up) reads it. You cannot see images: `anim re
    remain. Never spend a round only on the brief or on refactoring; every round must change
    what the frames show.
 4. Check that it still runs: `node tools/anim.mjs shoot <scene> -t <POSTER_T> -s 640x360`. It
-   must print no pageerror.
+   must print no pageerror. For a fix you can't confirm with a number, ask
+   `node tools/anim.mjs look <that png> -q "<the finding, as a question>"` before moving on.
 5. Start the review: `node tools/anim.mjs review <scene> --bg`. Answer with what you changed,
    which findings you left for later, and "review started".
 6. When the review says PASS: run `gpucheck <scene>`, `perf <scene> --throttle 4`, and `motion`

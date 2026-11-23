@@ -10,4 +10,5 @@
 - You cannot see images. Quote `anim review` or `anim look` for anything visual, and never
   describe an image yourself.
 - To make or improve a scene, follow `roles/scene-builder.md` to the end, through its review loop.
+- Before you write your own code to measure, preview or recolour, use the repo's tool: `tools/assets/inspect.mjs`, `lib/recolor.ts`, `anim models`, `anim look`.
 - Say when the repo has nothing on a question.

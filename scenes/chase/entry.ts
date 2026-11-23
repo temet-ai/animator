@@ -14,7 +14,7 @@ import type { SceneModule } from "../../lib/contract";
 export const LOOP = 30;
 /** the one place the sections' times live; everything else reads these */
 export const SECTIONS = { asteroids: [0, 12], warp: [12, 18], city: [18, 30] } as const;
-const FLASH = [[12.2, 12.9, 13.6], [17.5, 18.0, 18.6]]; // rise, peak, fall
+const FLASH = [[12.62, 12.8, 12.98], [17.85, 18.0, 18.15]]; // rise, peak, fall
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const sm = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -24,7 +24,7 @@ const col = (h: string) => new THREE.Color(h);
 
 // ---- palette: blue against amber/cream and light against dark, never red against green --------
 const PAL = {
-  A: { top: col("#0d0a08"), mid: col("#4b2a16"), bot: col("#c9742a"), fog: col("#5a3a22"), dens: 0.0042, key: col("#ffc27a"), keyI: 2.4, rim: col("#5b9bff"), rimI: 1.3, hs: col("#ffb070"), hg: col("#2a1a10") },
+  A: { top: col("#0d0a08"), mid: col("#1c1410"), bot: col("#4a2c16"), fog: col("#3a2616"), dens: 0.0042, key: col("#ffc27a"), keyI: 2.4, rim: col("#5b9bff"), rimI: 1.3, hs: col("#ffb070"), hg: col("#2a1a10") },
   B: { top: col("#000000"), mid: col("#2f6bd8"), bot: col("#e8f2ff"), fog: col("#2f6bd8"), dens: 0.0016, key: col("#ffffff"), keyI: 2.0, rim: col("#ffb347"), rimI: 1.6, hs: col("#9cc4ff"), hg: col("#1d2f55") },
   C: { top: col("#2b1a1c"), mid: col("#e0781f"), bot: col("#ffd98a"), fog: col("#e89a46"), dens: 0.0058, key: col("#ffb35a"), keyI: 2.2, rim: col("#4f8fff"), rimI: 1.5, hs: col("#ffcf90"), hg: col("#3a2214") },
 };
@@ -106,13 +106,16 @@ function shipFrom(root: THREE.Object3D, look: Look, reg: <T extends { dispose():
   const spread = (sign: number) => { let n = 0, s = 0; const L = Math.max(size.x, size.z); for (const p of ps) { const pos = p.g.attributes.position; for (let i = 0; i < pos.count; i++) if (pos.getZ(i) * sign > L * 0.25) { n++; s += Math.abs(pos.getX(i)); } } return n ? s / n : 0; };
   if (spread(-1) > spread(1)) ps.forEach((p) => p.g.rotateY(Math.PI)); // the wider end is the tail
   const k = look.length / Math.max(size.x, size.z); ps.forEach((p) => p.g.scale(k, k, k));
+  const bb = new THREE.Box3(); ps.forEach((p) => { p.g.computeBoundingBox(); bb.union(p.g.boundingBox!); });
   const colour: Record<Role, THREE.Color> = { hull: new THREE.Color(look.hull), trim: new THREE.Color(look.trim), cockpit: new THREE.Color(look.cockpit), glow: new THREE.Color(look.glow) };
   const lit = { p: [] as number[], n: [] as number[], c: [] as number[] }, solid = { p: [] as number[], n: [] as number[], c: [] as number[] };
   const count: Record<Role, number> = { hull: 0, trim: 0, cockpit: 0, glow: 0 }; let rear = 0;
   for (const part of ps) {
     const pos = part.g.attributes.position, nor = part.g.attributes.normal, uv = part.g.attributes.uv, at = uv ? atlas(part.m) : null;
     for (let i = 0; i + 2 < pos.count; i += 3) {
-      const role: Role = at ? roleOf(at(uv.getX(i), uv.getY(i))) : "hull", cc = colour[role], dst = role === "cockpit" || role === "glow" ? lit : solid; count[role]++;
+      // the atlas is dark all over, so paint roles come from where the triangle sits on the ship
+      const cx = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3, cy = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3, cz = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;
+      const role: Role = cz > bb.max.z * 0.9 ? "glow" : cy > bb.max.y * 0.55 && cz < bb.min.z * 0.1 && Math.abs(cx) < bb.max.x * 0.3 ? "cockpit" : Math.abs(cx) > bb.max.x * 0.72 || cz > bb.max.z * 0.6 ? "trim" : "hull", cc = colour[role], dst = role === "cockpit" || role === "glow" ? lit : solid; count[role]++;
       for (let j = i; j < i + 3; j++) { dst.p.push(pos.getX(j), pos.getY(j), pos.getZ(j)); dst.n.push(nor.getX(j), nor.getY(j), nor.getZ(j)); dst.c.push(cc.r, cc.g, cc.b); rear = Math.max(rear, pos.getZ(j)); }
     }
   }
@@ -214,7 +217,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
 
   // ---- ships ----------------------------------------------------------------------------------
   const hero = shipFrom(assets.ships.hero, { hull: "#f4ead2", trim: "#4f8fff", cockpit: "#7fb4ff", glow: "#9cc8ff", length: 6 }, reg); scene.add(hero);
-  const pursuers = [0, 1, 2].map((i) => { const s = shipFrom(assets.ships.pursuer, { hull: "#2a2420", trim: "#ffb347", cockpit: "#ffb347", glow: "#ffb347", length: 4.5 }, reg); s.scale.setScalar(1.5); scene.add(s); return s; });
+  const pursuers = [0, 1, 2].map((i) => { const s = shipFrom(assets.ships.pursuer, { hull: "#2a2420", trim: "#ffb347", cockpit: "#ffb347", glow: "#ffb347", length: 6 }, reg); s.scale.setScalar(1.5); scene.add(s); return s; });
   const PLAG = [0.36, 0.52, 0.68], PX = [-3.5, 4.2, 0.4], PY = [0.6, -0.5, 1.8];
   const tracers = new THREE.InstancedMesh(reg(new THREE.BoxGeometry(0.12, 0.12, 5)), reg(new THREE.MeshBasicMaterial({ color: "#ffb347", fog: false })), 6); tracers.frustumCulled = false; scene.add(tracers);
 
@@ -275,7 +278,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
     pathAt(tt, hp); const bank = clamp(-(pathX(tt + 0.06) - pathX(tt - 0.06)) / 0.12 * 0.07, -0.6, 0.6), pitch = clamp((pathY(tt + 0.06) - pathY(tt - 0.06)) / 0.12 * 0.05, -0.3, 0.3);
     hero.position.copy(hp); hero.rotation.set(pitch, 0, bank);
     (hero.getObjectByName("jet") as THREE.Mesh).scale.set(1, 1, 0.8 + 0.9 * warp + 0.15 * Math.sin(lt * 40));
-    const pvis = lt < 13.4 || lt >= 29.5 ? 1 : 0;
+    const pvis = lt < 12.85 || lt >= 29.5 ? 1 : 0;
     pursuers.forEach((s, i) => { pathAt(tt - PLAG[i], s.position); s.position.x += PX[i] + 1.2 * Math.sin(lt * 1.7 + i); s.position.y += PY[i] + 0.6 * Math.sin(lt * 2.3 + i * 2);
       s.rotation.set(0, 0, -0.25 * Math.sin(lt * 1.7 + i)); s.visible = !!pvis; s.scale.setScalar(1.5); });
     for (let i = 0; i < 6; i++) { const ph = (lt * 1.3 + i / 6) % 1, src = pursuers[i % 3].position; dummy.position.set(mix(src.x, hp.x + (i % 2 ? 3 : -3), ph), mix(src.y, hp.y, ph), mix(src.z - 3, hp.z + 4, ph)); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(pvis ? 1 : 0.0001); dummy.updateMatrix(); tracers.setMatrixAt(i, dummy.matrix); }
@@ -299,7 +302,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
     sun.position.set(camera.position.x + 80, camera.position.y + mix(240, 14, wgt.c), camera.position.z - 1500); sun.lookAt(camera.position);
     sun.scale.setScalar(mix(0.5, 1.3, wgt.c)); (sun.material as THREE.MeshBasicMaterial).opacity = 1 - wgt.b;
     // visibility by section
-    const a = tt < 13.4, b = lt > 11.8 && lt < 18.8, c = lt > 17.2 && lt < 29.6;
+    const a = tt < 12.85, b = lt > 11.8 && lt < 18.8, c = lt > 17.95 && lt < 29.6;
     asteroidGroup.visible = a; streaks.visible = b; planet.visible = lt > 11.8 && lt < 18.8; cityGroup.visible = c;
     if (a) placeRocks(lt);
     if (b) {
@@ -311,7 +314,7 @@ function create(canvas: HTMLCanvasElement, opts: { small: boolean; view?: unknow
     }
     planet.rotation.y = lt * 0.02;
     if (c) { ground.position.set(camera.position.x, 0, camera.position.z); gridTex.offset.set(-camera.position.x / GT, -camera.position.z / GT); }
-    const fl = Math.max(1 - sm(0, 0.9, lt), sm(29.1, 29.9, lt), bump(lt, FLASH[0]), bump(lt, FLASH[1]));
+    const fl = Math.max(1 - sm(0, 0.15, lt), sm(29.7, 29.95, lt), bump(lt, FLASH[0]), bump(lt, FLASH[1]));
     flashMat.opacity = fl; flash.visible = fl > 0.003;
     last = { t: lt, tt, hero: hp.toArray(), camera: camera.position.toArray(), flash: fl, warp, rocks: rocks.length };
     composer.render();
