@@ -25,6 +25,7 @@ const HELP = `anim <command> [scene] [options]
   probe <scene> <name>          print scene probe values          --from 0 --to 4 --step 0.04
   page <url>                    screenshot a real page            -s 1440x900,390x844 --gpu --reduced --nogl --wait 1500
   cvd <png...>                  red-green colour-blind versions (deutan, protan) beside each image
+  sync <scene> [--to DIR]       copy the scene's files to where it is used (scene.json "live")
   live <scene>                  serve the scene and print its URL, for a look in a real browser
 
 Output goes to .anim/<scene>/out/ unless -o is given. Every command builds first.`;
@@ -36,7 +37,7 @@ const { values: o, positionals: [cmd, ...pos] } = parseArgs({
     gpu: { type: "boolean" }, small: { type: "boolean" }, view: { type: "string" },
     from: { type: "string" }, to: { type: "string" }, secs: { type: "string" }, fps: { type: "string" },
     n: { type: "string" }, step: { type: "string" }, throttle: { type: "string" },
-    reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
+    to: { type: "string" }, reduced: { type: "boolean" }, nogl: { type: "boolean" }, wait: { type: "string" }, help: { type: "boolean", short: "h" },
   },
 });
 
@@ -226,6 +227,14 @@ const commands = {
         const f = file.replace(/\.png$/, `-${kind}.png`); fs.writeFileSync(f, PNG.sync.write(out)); console.log(f);
       }
     }
+  },
+
+  async sync([scene]) {
+    const dir = path.join(ROOT, "scenes", scene), cfg = JSON.parse(fs.readFileSync(path.join(dir, "scene.json"), "utf8"));
+    const to = o.to ? path.resolve(o.to) : cfg.live;
+    if (!fs.existsSync(to)) throw new Error(`${to} does not exist`);
+    for (const f of cfg.files) { fs.copyFileSync(path.join(dir, f), path.join(to, f)); console.log(path.join(to, f)); }
+    console.log("copied; build and check the site there, and commit on its branch");
   },
 
   async live([scene]) {
