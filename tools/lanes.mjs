@@ -20,15 +20,15 @@ if (!scene) { console.error("usage: lanes.mjs <scene> [--iterations N] [--lanes 
 const AREAS = {
   camera: {
     files: "camera.ts (and timing constants in entry.ts if needed)",
-    area: "COMPOSITION, CAMERA AND TIMING: the shots each section needs (a new shot every 2 to 4 s), framing, the hero readable and never hidden or cut off, the poster frame, flash and fade lengths, camera shake at speed, cuts, the loop seam. Findings in the composition pass, and the timing measurements and camera findings in the motion pass.",
+    area: "COMPOSITION, CAMERA AND TIMING: section changes (Dawid items 6, 7, 8, 10: no asteroids in the city, the planet appears once, the warp closes in on the planet until it fills the frame, nothing pops in), the shots each section needs (a new shot every 2 to 4 s), framing, the hero readable and never hidden or cut off, the poster frame, flash and fade lengths, camera shake at speed, cuts, the loop seam. Findings in the composition pass, and the timing measurements and camera findings in the motion pass.",
   },
   look: {
     files: "world.ts",
-    area: "RENDERING AND DETAIL: models (replace every code-shape object with library models, including the city from library/kenney-city-kit and kenney-building-kit), recolouring every model to the palette (tools/assets/inspect.mjs, lib/recolor.ts), sky and space, the planet and its ring, transparency and draw order (nothing drawn through solids), glows and bloom, toon shading, rim light and outlines for the 90s anime look, shimmering and seams. Findings in the look pass, and colour findings in the composition pass.",
+    area: "RENDERING AND DETAIL: engine glow and thrust from the models' own nozzles (Dawid item 2), surface detail (item 4), models (replace every code-shape object with library models, including the city from library/kenney-city-kit and kenney-building-kit), recolouring every model to the palette (tools/assets/inspect.mjs, lib/recolor.ts), sky and space, the planet and its ring, transparency and draw order (nothing drawn through solids), glows and bloom, toon shading, rim light and outlines for the 90s anime look, shimmering and seams. Findings in the look pass, and colour findings in the composition pass.",
   },
   motion: {
-    files: "motion.ts",
-    area: "MOTION AND PHYSICS: the hero's and pursuers' paths, speed and acceleration, banking into turns, pursuers behind the hero and closing in, near misses that keep a gap, speed cues (near rocks and debris streaming past, parallax), warp streaks in the direction of travel, secondary motion (engine flicker, tumbling debris). Findings in the motion pass and every FAILED line from anim physics.",
+    files: "motion.ts (and a weapons.ts using lib/weapons.ts)",
+    area: "MOTION, PHYSICS AND WEAPONS: shots fired with lib/weapons.ts from real gun positions on the ships, hitting rocks and ships with impacts (Dawid items 3 and 5), ships flying level in the city (item 9), the hero's and pursuers' paths, speed and acceleration, banking into turns, pursuers behind the hero and closing in, near misses that keep a gap, speed cues (near rocks and debris streaming past, parallax), warp streaks in the direction of travel, secondary motion (engine flicker, tumbling debris). Findings in the motion pass and every FAILED line from anim physics.",
   },
 };
 const lanes = (o.lanes ?? "camera,look,motion").split(",");
