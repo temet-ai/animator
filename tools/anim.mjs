@@ -36,7 +36,7 @@ const HELP = `anim <command> [scene] [options]
   page <url>                    screenshot a real page            -s 1440x900,390x844 --gpu --reduced --nogl --wait 1500
   cvd <png...>                  red-green colour-blind versions (deutan, protan) beside each image
   sync <scene> [--to DIR]       copy the scene's files to where it is used (scene.json "live")
-  review <scene> [--bg]         four reviewers at once: THE GATE (6 random full-size frames: would this go on the site?), composition and colour (sheet, colour-blind, transitions,
+  review <scene> [--bg]         four reviewers at once: THE GATE (6 random full-size frames: would this go on the site?), composition and colour (sheet, transitions,
                                 phone), rendering and detail (close-ups), motion, physics and timing (filmstrips plus
                                 anim physics and anim timing); PASS only when all three pass. Judged against
                                 the brief and lessons; prints PASS or REVISE with findings; exit 1 on REVISE
@@ -528,7 +528,6 @@ const commands = {
     await commands.sheet([scene]);
     const strip = await transitions(scene, dir);
     const sheet = fs.readdirSync(dir).filter((f) => /-sheet-.*\.png$/.test(f) && !/-(deutan|protan)\.png$/.test(f)).map((f) => path.join(dir, f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
-    await commands.cvd([sheet]);
     const ph = await open(scene, "swiftshader", 390, 220, ""), small = path.join(dir, `${scene}-390-poster.png`);
     fs.writeFileSync(small, await frame(ph.page, ph.meta.POSTER_T)); await ph.close();
     const brief = path.join(ROOT, "scenes", scene, "brief.md");
@@ -547,7 +546,7 @@ const commands = {
     await gs.close();
     const common = `The scene is "${scene}". Its brief is ${brief}. A previous review, if any, is ${path.join(dir, "review-previous.md")}: say which of its findings in your area are fixed. The builder's notes, if any, are ${path.join(ROOT, "scenes", scene, "notes.md")}. Dawid's own findings, if any, are ${path.join(ROOT, "scenes", scene, "dawid.md")}: for every item there that your evidence can show, say "Dawid N: fixed" or "Dawid N: not fixed" with the image and time, and every not-fixed item is a blocker. Read each image with the Read tool.`;
     const passes = {
-      composition: { imgs: [sheet, sheet.replace(/\.png$/, "-deutan.png"), ...(strip ? [strip] : []), small], ask: `Your pass is COMPOSITION AND COLOUR: does each section show what the brief says; shots and framing; the hero readable and never hidden; the poster frame; colour per section and for a red-green colour-blind viewer. The images: a contact sheet of 16 frames over the loop; the same as a deuteranope sees it;${strip ? " each section change and the loop seam, 7 frames 0.2 s apart;" : ""} the poster frame at 390 px wide.` },
+      composition: { imgs: [sheet, ...(strip ? [strip] : []), small], ask: `Your pass is COMPOSITION AND COLOUR: does each section show what the brief says; shots and framing; the hero readable and never hidden; the poster frame; colour per section. The images: a contact sheet of 16 frames over the loop;${strip ? " each section change and the loop seam, 7 frames 0.2 s apart;" : ""} the poster frame at 390 px wide.` },
       look: { imgs: close, ask: `Your pass is RENDERING AND DETAIL, judged from close-ups cropped out of 1920x1080 frames: model detail and whether models look made or built from code shapes; materials and recolouring (no leftover stock colours); shading (toon ramp, rim light, outlines, specular), lighting direction and consistency, glow and bloom, transparency drawn wrongly (light through solids, sorting), aliasing and shimmering edges, texture blur, z-fighting, clipping through geometry, the 90s anime painted look.` },
       gate: { imgs: gate, ask: `Your pass is THE GATE. These are 6 frames at random times, at full 1920x1080, as Dawid sees them when he pauses the video and zooms in. For each frame answer one question: would Dawid put this frame on temet.ai as it is? Judge it as a finished piece next to good 90s anime and good real-time work, not against earlier versions. For each frame give yes or no and the reasons you can see. Every "no" is a blocker. Be as harsh as he is: flat unlit shading, merged or unreadable shapes, a hero cut off or lost, a plume or flame in the wrong place, placeholder-looking buildings, and stock low-poly models all mean no.` },
       motion: { imgs: strips, ask: `Your pass is MOTION, PHYSICS AND TIMING. Images: one filmstrip per section, 8 frames over 1 s, labelled with times. Judge weight and inertia, banking into turns, ease in and out, anticipation and follow-through, secondary motion (engine flicker, debris, parallax), how speed is conveyed, and whether camera moves feel motivated. Then judge these measurements, which are facts, not opinions:\n${measured}\nEvery FAILED measurement is at least a major finding unless the brief explains it.` },

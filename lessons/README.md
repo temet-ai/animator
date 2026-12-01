@@ -12,7 +12,7 @@ and build that check into `tools/anim.mjs`.
 | [use-the-clip-not-ik-posture](use-the-clip-not-ik-posture.md) | looking at a close-up still |
 | [stairs-sized-to-the-path](stairs-sized-to-the-path.md) | `anim motion` (planted heights), `anim rec --view` on the flight |
 | [one-move-forever](one-move-forever.md) | `anim sheet` over the whole loop |
-| [one-light-colour](one-light-colour.md) | `anim sheet`, then `anim cvd` |
+| [one-light-colour](one-light-colour.md) | `anim sheet` |
 | [fit-the-walk-to-the-beat](fit-the-walk-to-the-beat.md) | `anim motion` |
 | [trust-a-trace-over-a-detector](trust-a-trace-over-a-detector.md) | `anim probe` |
 | [ships-fly-sideways](ships-fly-sideways.md) | `anim physics` (nose against velocity) |

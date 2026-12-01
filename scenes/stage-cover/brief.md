@@ -6,7 +6,7 @@ by a second reference Dawid sent: stepped boxes, a wall of glowing coloured disc
 each do their own move and change it with the song's sections.
 
 No band names, logos, helmets or music. Site direction: 90s anime retro-future, painted depth,
-bold, in motion. No Japanese text, no teal, no navy with purple. Dawid is red-green colour blind.
+bold, in motion. No Japanese text, no teal, no navy with purple.
 
 1. A round stage on a floor of rings, with a tier and a drum on top. Two flights of stairs
    run from the floor to the tier.

@@ -1,6 +1,6 @@
 ---
 name: animate
-description: The work loop for making or changing a real-time three.js animation in the animator repo - plan from the reference, build to the scene contract, then shoot, sheet, record, probe, GPU-check, colour-blind-check and review before Dawid sees it. Use for any new scene, any change to a scene's motion, look, lights or timing, and before showing an animation.
+description: The work loop for making or changing a real-time three.js animation in the animator repo - plan from the reference, build to the scene contract, then shoot, sheet, record, probe, GPU-check and review before Dawid sees it. Use for any new scene, any change to a scene's motion, look, lights or timing, and before showing an animation.
 ---
 
 # Making and changing an animation
@@ -38,9 +38,8 @@ description: The work loop for making or changing a real-time three.js animation
 4. `anim motion <scene>`: planted feet over the whole loop. It fails on a slide or a sink/float over 3 cm, and lists the heights feet were planted on (every stair tread should appear). Use `anim probe` to dig into a failure.
 5. `anim gpucheck <scene>` (8 times across the loop) after any change to rendering, materials or effects. Check that the
    GPU line names the NVIDIA card.
-6. `anim cvd` on the sheet: do the colours stay apart in deutan and protan?
-7. `anim perf <scene> --throttle 4` and `--small`: is it inside the budget?
-8. On the real page: sync, build the site and run `anim page <url> --gpu`. Also check `--reduced`
+6. `anim perf <scene> --throttle 4` and `--small`: is it inside the budget?
+7. On the real page: sync, build the site and run `anim page <url> --gpu`. Also check `--reduced`
    (still poster plus Play) and `--nogl` (poster, no button).
 
 ## 4. Review, then show

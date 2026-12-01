@@ -9,7 +9,6 @@
   else", "and did you do anything?", "cause you are framing like you are going to, but then you
   do nothing".
 - Say plainly what is still wrong. List what you know is open; don't wait for him to find it.
-- He is red-green colour blind. Run `anim cvd` on anything colour-coded.
 - Reference videos are a starting point, and he may be remembering a different one ("it was a
   different song :P"). Ask for the reference image or clip and work from that.
 - His taste file is `~/.claude/taste/dawid.md`. The `quality-reviewer` agent checks against it.

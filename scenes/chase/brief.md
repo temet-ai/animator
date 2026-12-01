@@ -2,9 +2,7 @@
 
 A small cream ship is chased through an asteroid field, warps to a planet, then flies low through
 a city. 30 s loop, no music, no text. Site direction: 90s anime retro-future, bold, painted depth.
-No teal, no navy with purple, no Japanese text. Dawid is red-green colour blind, so the colours
-that must stay apart are blue against amber/cream, and light against dark. Red and green never
-carry a meaning (lessons/one-light-colour.md, docs/craft.md "Colour and look").
+No teal, no navy with purple, no Japanese text (docs/craft.md "Colour and look").
 
 No reference image or clip has been given. The look is unapproved; until it is, the poster frame
 (POSTER_T) is the hero still and must PASS first (docs/craft.md "Process").

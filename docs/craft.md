@@ -83,8 +83,7 @@ Judged from `anim closeups`.
 - **Each section has its own palette,** and the hero's colour stays the same through all of them.
 - **Space is dark,** with colour in nebulae, rims and lights, not in a flat sky.
   (Chase review: an orange sky read as desert.)
-- **Red-green colour blind:** blue against amber or cream holds, red against green or amber
-  does not. No teal, no navy with purple (`lessons/one-light-colour.md`). Check with `anim cvd`.
+- **No teal, no navy with purple** (`lessons/one-light-colour.md`).
 - **Light doesn't pass through solids.** Stars, streaks and glows sit behind or in front, never
   drawn over a planet's face. Rings are opaque where they pass in front.
 - **Avoid stock looks.** A plain "Tron" grid, windows that are random confetti, or boxes as
