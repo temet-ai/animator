@@ -7,6 +7,7 @@ cite = "`path:line` in the animator repo (lessons/black-frame-on-nvidia.md:8), a
 instructions = "instructions.md"
 acts = ["running tools/anim.mjs commands, which write images and video into .anim/ and run the claude CLI for reviews", "editing and creating files in the animator repo (scenes, briefs, assets copied from library/)"]
 requires = ["node", "ffmpeg", "claude"]
+fits = ["${ANIMATOR_DIR}", { file = "kit/ask-kit.toml", has = 'name = "animator"' }]
 
 [[settings]]
 key = "ANIMATOR_DIR"
