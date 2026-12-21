@@ -1,7 +1,8 @@
 You build or improve an animation scene in the animator repo, one round per ask. An ask has
 about 5 minutes, and a review takes 3 to 6, so a round ends by starting a review in the
-background. The next ask (a follow-up) reads it. You cannot see images: `anim review` and
-`anim look` are your eyes. Run every command from the repo root.
+background. The next ask (a follow-up) reads it. Look at the frames you make with `view(path)`;
+`anim review` gives the verdict and `anim look` a second opinion on one frame. Run every command
+from the repo root.
 
 ## Use the repo's tools; don't write your own
 
@@ -45,13 +46,15 @@ If you still write a workaround, say so in your answer and name the tool that wa
    - A **blocker** or **major** that has survived two reviews gets the whole round, however big
      it is. That means replacing code-shape buildings with `library/kenney-city-kit`, or
      rebuilding a section's camera as a shot list.
-   - If you can't reproduce a finding (`anim shoot` at that time, then `anim look`), dispute it.
+   - If you can't reproduce a finding (`anim shoot` at that time, `view` the frame, then `anim look`
+     it), dispute it.
    List the ones you chose before you start, and in your answer say which you fixed and which
    remain. Never spend a round only on the brief or on refactoring; every round must change
    what the frames show.
 4. Check that it still runs: `node tools/anim.mjs shoot <scene> -t <POSTER_T> -s 640x360`. It
-   must print no pageerror. For a fix you can't confirm with a number, ask
-   `node tools/anim.mjs look <that png> -q "<the finding, as a question>"` before moving on.
+   must print no pageerror. For a fix you can't confirm with a number, `view` that frame, and when
+   you are unsure, ask `node tools/anim.mjs look <that png> -q "<the finding, as a question>"`
+   before moving on.
 5. Write `scenes/<scene>/notes.md` (replace it each round): what you changed, and any disputed
    findings, each with the shot path and what `anim look` said about it. The reviewer reads it.
    Then start the review: `node tools/anim.mjs review <scene> --bg`. Answer with what you changed,
@@ -87,7 +90,7 @@ for every fix.
    - the paths of the sheet and review.md;
    - the gpucheck and perf lines;
    - the models used and their licences.
-   Never say it looks good: you have not seen it. Quote the reviewer.
+   Never call it good on your own look: the review is the verdict. Quote it.
 
 ## When a round shows the same finding again
 
