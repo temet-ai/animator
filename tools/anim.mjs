@@ -12,7 +12,8 @@ import { parseArgs } from "node:util";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const OUT = path.join(ROOT, ".anim");
-const CHROME = process.env.CHROME || "/usr/bin/google-chrome-stable";
+// Chrome on Linux, else on macOS; CHROME names another.
+const CHROME = process.env.CHROME || ["/usr/bin/google-chrome-stable", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((f) => fs.existsSync(f)) || "/usr/bin/google-chrome-stable";
 
 const HELP = `anim <command> [scene] [options]
 
